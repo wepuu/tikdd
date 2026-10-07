@@ -2450,3 +2450,7 @@ Twitch Clip/VOD、SoundCloud、Bilibili 和 OK.ru。每个平台使用两个匿�
 平台级、受限的临时产物或 relay，不创建通用代理。Reddit/VK 因现有样本需要登录态而
 暂缓。实验平台页面可以提前准备，但在 stable 提升前不进入 sitemap 或搜索索引。详见
 [Work Item 152](work-item-152-ytdlp-platform-qualification-batch.md)。
+
+### Work Item 152 status addendum (2026-10-07)
+
+Phase 1 evidence is recorded in [Work Item 152 qualification evidence](work-item-152-ytdlp-qualification-evidence.md). No candidate passed direct or artifact qualification. Streamable is the only follow-up candidate and remains conditional because the two anonymous samples exposed video-only MP4s; it needs a separate bounded artifact POC before any adapter, gate, rollout rule, or public SEO claim. Rumble, Twitch, SoundCloud, Bilibili, and OK.ru remain non-qualified under the stated anonymous NL and delivery boundaries.
