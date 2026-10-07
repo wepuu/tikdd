@@ -61,6 +61,7 @@
 - [ADR-0060: Topology-aware Cobalt delivery qualification](0060-cobalt-topology-aware-qualification.md)
 - [ADR-0063: yt-dlp YouTube closed-gate qualification](0063-ytdlp-youtube-qualification.md)
 - [ADR-0064: Isolated yt-dlp YouTube anonymous PO Token runtime](0064-ytdlp-youtube-anonymous-po-token-runtime.md)
+- [ADR-0066: Streamable through the isolated yt-dlp artifact boundary](0066-streamable-ytdlp-artifact.md)
 
 Create a new sequential ADR when a decision changes an established boundary. Do not rewrite an
 accepted ADR to hide a later change; supersede it.

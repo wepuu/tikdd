@@ -235,6 +235,7 @@ describe("production release Admin lifecycle", () => {
     expect(qualificationBlock).toMatch(/target: \/run\/tikdd[\s\S]*read_only: true/);
     expect(qualificationBlock).toMatch(/provider-egress/);
     expect(releaseScript).toMatch(/verify_ytdlp_qualification_input\(\)/);
+    expect(releaseScript).toMatch(/ytdlp-qualification\)/);
     expect(releaseScript).toMatch(/ytdlp-youtube-qualification\)/);
     expect(releaseScript).toMatch(/compose --profile ytdlp --profile ytdlp-ops run --rm ytdlp-qualification/);
     expect(releaseScript).toMatch(/qualification input must have mode 600/);
@@ -261,9 +262,20 @@ describe("production release Admin lifecycle", () => {
     expect(releaseScript).toMatch(/before enabling YouTube or running qualification/);
     expect(releaseScript).toMatch(/start_ytdlp_pot_provider\(\)/);
     const qualificationBlock = releaseScript.split("  ytdlp-youtube-qualification)", 2)[1]?.split("  rollback)", 2)[0] ?? "";
-    expect(qualificationBlock).toMatch(/start_ytdlp_pot_provider\n\s+start_ytdlp_runner/);
+    expect(qualificationBlock).toMatch(/run_ytdlp_qualification\s+"youtube"/);
+    expect(releaseScript).toMatch(/youtube\) needs_pot=true/);
     expect(qualificationBlock).not.toMatch(/YTDLP_APPROVED_PLATFORMS.*youtube/);
     const runnerBlock = releaseScript.split("start_ytdlp_runner()", 2)[1]?.split("verify_cobalt_qualification_input", 2)[0] ?? "";
     expect(runnerBlock).toMatch(/\*,youtube,\*\) start_ytdlp_pot_provider/);
+  });
+
+  it("keeps generic Streamable qualification free of the YouTube sidecar", () => {
+    const qualificationBlock = releaseScript.split("  ytdlp-qualification)", 2)[1]?.split("  ytdlp-youtube-qualification)", 2)[0] ?? "";
+    expect(releaseScript).toMatch(/TIKDD_YTDLP_QUALIFICATION_PLATFORMS/);
+    expect(releaseScript).toMatch(/verify_ytdlp_qualification_platforms\(\)/);
+    expect(qualificationBlock).toMatch(/run_ytdlp_qualification/);
+    expect(releaseScript).toMatch(/youtube\) needs_pot=true/);
+    expect(releaseScript).toMatch(/streamable\) :/);
+    expect(qualificationBlock).not.toMatch(/start_ytdlp_pot_provider/);
   });
 });

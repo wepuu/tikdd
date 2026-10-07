@@ -400,6 +400,53 @@ verify_ytdlp_qualification_input() {
   }
 }
 
+verify_ytdlp_qualification_platforms() {
+  platforms="$1"
+  [ -n "$platforms" ] || {
+    echo "TIKDD_YTDLP_QUALIFICATION_PLATFORMS is required for generic yt-dlp qualification." >&2
+    return 78
+  }
+  old_ifs="$IFS"
+  IFS=,
+  set -- $platforms
+  IFS="$old_ifs"
+  [ "$#" -le 2 ] || {
+    echo "yt-dlp qualification supports at most two reviewed platforms." >&2
+    return 78
+  }
+  seen=,
+  needs_pot=false
+  for platform in "$@"; do
+    case "$platform" in
+      youtube) needs_pot=true ;;
+      streamable) : ;;
+      *) echo "yt-dlp qualification platform is not reviewed: $platform" >&2; return 78 ;;
+    esac
+    case "$seen" in
+      *",$platform,"*) echo "yt-dlp qualification platform is duplicated: $platform" >&2; return 78 ;;
+    esac
+    seen="$seen$platform,"
+  done
+  if [ "$needs_pot" = "true" ]; then
+    start_ytdlp_pot_provider
+  fi
+}
+
+run_ytdlp_qualification() {
+  qualification_platforms="$1"
+  acquire_lock
+  validate
+  verify_ytdlp_qualification_input
+  qualification_input="$(release_value TIKDD_YTDLP_QUALIFICATION_INPUT "/run/tikdd/ytdlp-qualification-input.json")"
+  trap 'rm -f "$qualification_input"' EXIT HUP INT TERM
+  verify_ytdlp_qualification_platforms "$qualification_platforms"
+  compose --profile ytdlp pull ytdlp-runner
+  start_ytdlp_runner
+  compose --profile ytdlp --profile ytdlp-ops run --rm ytdlp-qualification
+  rm -f "$qualification_input"
+  trap - EXIT HUP INT TERM
+}
+
 validate_public_web_origin() {
   public_origin="$(release_value TIKDD_WEB_PUBLIC_ORIGIN "")"
   case "$public_origin" in
@@ -657,18 +704,11 @@ case "$action" in
     rm -f "$tunnel_audit_input"
     trap - EXIT HUP INT TERM
     ;;
+  ytdlp-qualification)
+    run_ytdlp_qualification "$(release_value TIKDD_YTDLP_QUALIFICATION_PLATFORMS "")"
+    ;;
   ytdlp-youtube-qualification)
-    acquire_lock
-    validate
-    verify_ytdlp_qualification_input
-    qualification_input="$(release_value TIKDD_YTDLP_QUALIFICATION_INPUT "/run/tikdd/ytdlp-qualification-input.json")"
-    trap 'rm -f "$qualification_input"' EXIT HUP INT TERM
-    compose --profile ytdlp pull ytdlp-runner
-    start_ytdlp_pot_provider
-    start_ytdlp_runner
-    compose --profile ytdlp --profile ytdlp-ops run --rm ytdlp-qualification
-    rm -f "$qualification_input"
-    trap - EXIT HUP INT TERM
+    run_ytdlp_qualification "youtube"
     ;;
   rollback)
     acquire_lock
@@ -727,7 +767,7 @@ case "$action" in
     compose --profile admin-ops run --rm admin-account "$@"
     ;;
   *)
-    echo "Usage: $0 {validate|deploy|worker-config-apply|cobalt-runtime-probe|cobalt-runtime-stop|cobalt-multimode-qualification|cobalt-tunnel-audit|ytdlp-youtube-qualification|rollback|admin-start|admin-stop|admin-account}" >&2
+    echo "Usage: $0 {validate|deploy|worker-config-apply|cobalt-runtime-probe|cobalt-runtime-stop|cobalt-multimode-qualification|cobalt-tunnel-audit|ytdlp-qualification|ytdlp-youtube-qualification|rollback|admin-start|admin-stop|admin-account}" >&2
     exit 64
     ;;
 esac
