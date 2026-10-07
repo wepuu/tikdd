@@ -14,22 +14,22 @@ JSON, stderr and media files were deleted when each container exited.
 | --- | --- | --- |
 | `streamable-1` | `qualified-artifact-candidate` | Non-zero MP4-family artifact, 1 video stream, 1 audio stream, 61.516 seconds, 19,286,494 bytes. |
 | `streamable-2` | `source-silent` | Non-zero MP4-family artifact, 1 video stream, 0 audio streams, 281,351 bytes. |
-| `streamable-3` | `deferred` | Extractor/artifact preparation failed; no retry was attempted. |
+| `streamable-3` | `qualified-artifact-candidate` | Owner-supplied public sample; non-zero MP4-family artifact, 1 video stream, 1 audio stream, 33.880 seconds, 3,554,522 bytes. |
 
-The first sample proves that the existing yt-dlp/FFmpeg artifact mechanism can produce a
-complete audio-video file for Streamable. The second sample is a valid silent source and must not
-be treated as an upstream audio failure. The third attempt does not provide qualification
-evidence.
+The first and third samples prove that the existing yt-dlp/FFmpeg artifact mechanism can produce
+complete audio-video files for Streamable. The second sample is a valid silent source and must not
+be treated as an upstream audio failure. Two audio-bearing samples now satisfy the artifact POC
+gate; the third sample failure from the earlier probe remains historical evidence only.
 
 ## Decision
 
-Streamable does not yet meet the two-sample qualification gate. This POC therefore adds no
-`streamable` contract enum, adapter capability, Delivery policy, rollout rule, gate, public page,
-sitemap entry, or production configuration. Existing Dailymotion, YouTube, Cobalt and other
+Streamable meets the two-sample artifact POC gate. The next implementation PR may add the
+`streamable` contract enum, adapter capability, Delivery policy, rollout configuration and tests.
+Production rollout, public pages and sitemap entries remain closed until the implementation PR
+is deployed and separately browser-verified. Existing Dailymotion, YouTube, Cobalt and other
 Provider routes remain unchanged.
 
-The next bounded action is to obtain one additional current public Streamable sample that is
-known to contain audio, then repeat exactly one artifact attempt. If it passes, implementation
-can proceed in one PR with the `streamable` contract, extractor branch, artifact `ffprobe`
-integrity check, thumbnail allowlist and tests. If it fails, close Streamable as conditional
-evidence and do not create a route.
+Implementation can proceed in one PR with the `streamable` contract, extractor branch, artifact
+`ffprobe` integrity check, thumbnail allowlist and tests. The two successful samples are not yet
+production qualification: Delivery ticket, browser save, rollout and short observation remain
+separate release gates.

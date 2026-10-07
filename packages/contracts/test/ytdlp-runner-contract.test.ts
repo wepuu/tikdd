@@ -11,7 +11,7 @@ import {
 describe("yt-dlp Runner internal contract", () => {
   it("keeps the internal OpenAPI boundary synchronized", () => {
     const openapi = readFileSync(new URL("../../../openapi/ytdlp-runner.internal.yaml", import.meta.url), "utf8");
-    expect(openapi).toContain("enum: [dailymotion, youtube]");
+    expect(openapi).toContain("enum: [dailymotion, youtube, streamable]");
     expect(openapi).toContain("name: x-tikdd-timestamp");
     expect(openapi).toContain("$ref: \"#/components/schemas/ExtractionResponse\"");
     expect(openapi).toContain("$ref: \"#/components/schemas/ArtifactResponse\"");

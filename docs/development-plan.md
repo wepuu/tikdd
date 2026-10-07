@@ -2457,4 +2457,4 @@ Phase 1 evidence is recorded in [Work Item 152 qualification evidence](work-item
 
 ### Work Item 153 status addendum (2026-10-07)
 
-The Streamable artifact POC produced one complete audio-video MP4, one valid silent-video MP4, and one deferred extractor failure. The two-sample qualification gate is therefore still open; no Streamable capability or production route was added. See [Work Item 153](work-item-153-streamable-artifact-poc.md).
+The Streamable artifact POC produced two complete audio-video MP4s and one valid silent-video MP4. The two-sample artifact gate is satisfied; implementation may proceed, but Delivery, browser-save, rollout and stable SEO gates remain closed. See [Work Item 153](work-item-153-streamable-artifact-poc.md).

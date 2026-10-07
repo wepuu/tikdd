@@ -10,10 +10,14 @@ describe("yt-dlp process failure classification", () => {
     try {
       const youtube = buildYtDlpPlatformArgs("youtube").join(" ");
       const dailymotion = buildYtDlpPlatformArgs("dailymotion").join(" ");
+      const streamable = buildYtDlpPlatformArgs("streamable").join(" ");
       expect(youtube).toContain("player-client=mweb");
       expect(youtube).toContain("youtubepot-bgutilhttp:base_url=http://ytdlp-pot-provider:4416");
       expect(youtube).not.toContain("--no-plugin-dirs");
       expect(dailymotion).toContain("--no-plugin-dirs");
+      expect(streamable).toContain("--no-plugin-dirs");
+      expect(streamable).toContain("Streamable,-generic");
+      expect(streamable).not.toContain("player-client=");
     } finally {
       if (previousClient === undefined) delete process.env.YTDLP_YOUTUBE_PLAYER_CLIENT;
       else process.env.YTDLP_YOUTUBE_PLAYER_CLIENT = previousClient;

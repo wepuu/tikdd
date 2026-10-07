@@ -282,7 +282,7 @@ export const DeliverySchema = z.object({
 });
 export type Delivery = z.infer<typeof DeliverySchema>;
 
-export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube"]);
+export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable"]);
 export type YtDlpRunnerPlatform = z.infer<typeof YtDlpRunnerPlatformSchema>;
 
 export const YtDlpRunnerRequestSchema = z.strictObject({

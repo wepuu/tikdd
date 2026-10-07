@@ -16,6 +16,7 @@ export const MINIMUM_FREE_BYTES = 512 * 1_024 * 1_024;
 export const ARTIFACT_TTL_MS = 15 * 60_000;
 
 export class ArtifactCapacityError extends Error {}
+export class ArtifactValidationError extends Error {}
 
 export type ArtifactProcessRunner = (
   command: string,
@@ -107,7 +108,27 @@ export class YtDlpArtifactStore {
       const preparedPath = join(work, "media.mp4");
       const details = await stat(preparedPath);
       if (!details.isFile() || details.size <= 0 || details.size > MAXIMUM_ARTIFACT_BYTES) {
-        throw new Error("The prepared artifact size is invalid.");
+        throw new ArtifactValidationError("The prepared artifact size is invalid.");
+      }
+      const probeOutput = await this.run("ffprobe", [
+        "-v", "error", "-show_entries", "stream=codec_type:format=format_name,duration",
+        "-of", "json", preparedPath
+      ], 10_000, input.signal);
+      let probe: { streams?: unknown; format?: unknown };
+      try {
+        probe = JSON.parse(probeOutput) as { streams?: unknown; format?: unknown };
+      } catch {
+        throw new ArtifactValidationError("The prepared artifact metadata is invalid.");
+      }
+      const streams = Array.isArray(probe.streams) ? probe.streams : [];
+      const hasVideo = streams.some((stream) => stream !== null && typeof stream === "object" && (stream as { codec_type?: unknown }).codec_type === "video");
+      const hasAudio = streams.some((stream) => stream !== null && typeof stream === "object" && (stream as { codec_type?: unknown }).codec_type === "audio");
+      const formatNames = probe.format !== null && typeof probe.format === "object" && typeof (probe.format as { format_name?: unknown }).format_name === "string"
+        ? (probe.format as { format_name: string }).format_name.split(",").map((value) => value.trim().toLowerCase())
+        : [];
+      const mp4Family = new Set(["mov", "mp4", "m4a", "3gp", "3g2", "mj2"]);
+      if (!hasVideo || !hasAudio || !formatNames.some((name) => mp4Family.has(name))) {
+        throw new ArtifactValidationError("The prepared artifact is not a complete MP4 video.");
       }
       await rename(preparedPath, finalPath);
       const height = safeNumber(metadata.height);

@@ -63,4 +63,32 @@ describe("yt-dlp output normalization", () => {
     expect(result.formats).toHaveLength(1);
     expect(result.thumbnailUrl).toBeNull();
   });
+
+  it("accepts the reviewed Streamable thumbnail edge hosts", () => {
+    for (const host of ["cdn-cf-east.streamable.com", "cdn-cf-west.streamable.com"]) {
+      expect(reviewedYtDlpThumbnailUrl("streamable", `https://${host}/media/a0vpwa.jpg#fragment`))
+        .toBe(`https://${host}/media/a0vpwa.jpg`);
+    }
+    const result = normalizeYtDlpOutput("streamable", {
+      id: "a0vpwa", title: "Streamable", thumbnail: "https://cdn-cf-east.streamable.com/media/a0vpwa.jpg",
+      formats: [{ format_id: "1", url: "https://media.example.test/video.mp4", vcodec: "h264", acodec: "aac" }]
+    });
+    expect(result.thumbnailUrl).toBe("https://cdn-cf-east.streamable.com/media/a0vpwa.jpg");
+  });
+
+  it("rejects unreviewed Streamable thumbnail hosts without affecting media", () => {
+    for (const thumbnail of [
+      "http://cdn-cf-east.streamable.com/media/a0vpwa.jpg",
+      "https://cdn-cf-east.streamable.com:8443/media/a0vpwa.jpg",
+      "https://evil.streamable.com/media/a0vpwa.jpg",
+      "https://cdn-cf-east.streamable.com.evil.test/media/a0vpwa.jpg",
+      "https://cdn-cf-east.streamable.com/media/a0vpwa.txt"
+    ]) expect(reviewedYtDlpThumbnailUrl("streamable", thumbnail)).toBeNull();
+    const result = normalizeYtDlpOutput("streamable", {
+      id: "a0vpwa", title: "Streamable", thumbnail: "https://evil.streamable.com/media/a0vpwa.jpg",
+      formats: [{ format_id: "1", url: "https://media.example.test/video.mp4", vcodec: "h264", acodec: "aac" }]
+    });
+    expect(result.formats).toHaveLength(1);
+    expect(result.thumbnailUrl).toBeNull();
+  });
 });

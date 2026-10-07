@@ -6,7 +6,8 @@ import {
   type ResolverProvider
 } from "@tikdd/providers";
 
-const SUPPORTED_PLATFORM = "youtube" as const;
+const SUPPORTED_PLATFORMS = ["youtube", "streamable"] as const;
+type QualificationPlatform = (typeof SUPPORTED_PLATFORMS)[number];
 const CAPABILITIES = ["direct", "relay", "artifact"] as const;
 const SAMPLE_ID_PATTERN = /^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/;
 const MAXIMUM_SAMPLES = 2;
@@ -17,7 +18,7 @@ export type YtDlpQualificationCapability = (typeof CAPABILITIES)[number];
 
 export interface YtDlpQualificationSample {
   id: string;
-  platform: typeof SUPPORTED_PLATFORM;
+  platform: QualificationPlatform;
   sourceUrl: string;
   canonicalUrl: string;
 }
@@ -29,7 +30,7 @@ export interface YtDlpQualificationPlan {
 
 export interface YtDlpQualificationResult {
   sampleId: string;
-  platform: typeof SUPPORTED_PLATFORM;
+  platform: QualificationPlatform;
   capability: YtDlpQualificationCapability;
   outcome: "resolved" | "failed";
   formatCount: number;
@@ -58,10 +59,10 @@ export function parseYtDlpQualificationPlan(value: unknown): YtDlpQualificationP
     }
     identifiers.add(candidate.id);
     const detected = detectPlatform(candidate.url);
-    if (detected.platform !== SUPPORTED_PLATFORM) {
-      throw new Error("yt-dlp qualification accepts YouTube samples only.");
+    if (!(SUPPORTED_PLATFORMS as readonly string[]).includes(detected.platform)) {
+      throw new Error("yt-dlp qualification accepts reviewed YouTube or Streamable samples.");
     }
-    return { id: candidate.id, platform: SUPPORTED_PLATFORM, sourceUrl: candidate.url, canonicalUrl: detected.canonicalUrl };
+    return { id: candidate.id, platform: detected.platform as QualificationPlatform, sourceUrl: candidate.url, canonicalUrl: detected.canonicalUrl };
   });
   return { capability: value.capability as YtDlpQualificationCapability, samples };
 }
@@ -72,8 +73,9 @@ export function assertYtDlpQualificationTrafficIsolation(
 ): void {
   const approved = new Set((input.approvedPlatforms ?? "").split(",").map((value) => value.trim()).filter(Boolean));
   const capabilities = (input.verifiedCapabilities ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-  if (approved.has(SUPPORTED_PLATFORM) || capabilities.some((entry) => entry.split(":", 1)[0] === SUPPORTED_PLATFORM)) {
-    throw new Error("yt-dlp YouTube qualification overlaps an active Worker capability.");
+  const platforms = new Set(plan.samples.map((sample) => sample.platform));
+  if ([...platforms].some((platform) => approved.has(platform) || capabilities.some((entry) => entry.split(":", 1)[0] === platform))) {
+    throw new Error("yt-dlp qualification overlaps an active Worker capability.");
   }
   if (input.enabled === "true" && approved.size === 0 && capabilities.length > 0) {
     throw new Error("yt-dlp qualification runtime configuration is inconsistent.");
@@ -116,8 +118,8 @@ export async function runYtDlpQualification(
     enabled: true,
     apiUrl: options.apiUrl,
     hmacSecret: options.hmacSecret,
-    approvedPlatforms: [SUPPORTED_PLATFORM],
-    deliveryVerifiedCapabilities: { [SUPPORTED_PLATFORM]: plan.capability }
+    approvedPlatforms: [...new Set(plan.samples.map((sample) => sample.platform))],
+    deliveryVerifiedCapabilities: Object.fromEntries([...new Set(plan.samples.map((sample) => sample.platform))].map((platform) => [platform, plan.capability]))
   });
   const sleep = options.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   const results: YtDlpQualificationResult[] = [];

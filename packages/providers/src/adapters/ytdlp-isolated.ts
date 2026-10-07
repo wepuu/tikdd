@@ -6,7 +6,7 @@ import { ProviderError } from "../errors";
 import type { ProviderManifest, ResolveInput, ResolverProvider } from "../index";
 import { createResolveResult, type ParsedFormat, type ProviderFetch } from "./shared";
 
-const SUPPORTED_PLATFORMS = ["dailymotion", "youtube"] as const;
+const SUPPORTED_PLATFORMS = ["dailymotion", "youtube", "streamable"] as const;
 export type YtDlpDeliveryCapability = "direct" | "relay" | "artifact";
 export interface YtDlpIsolatedProviderOptions {
   enabled?: boolean; apiUrl?: string; hmacSecret?: string;
@@ -18,7 +18,7 @@ export interface YtDlpIsolatedProviderOptions {
 const modeFor = (capability: YtDlpDeliveryCapability): ProviderDeliveryMode => capability === "relay" ? "proxy" : capability === "artifact" ? "temporary-object" : "redirect";
 const policyFor = (platform: YtDlpRunnerPlatform, capability: YtDlpDeliveryCapability) =>
   `ytdlp-${platform}-${capability === "relay" ? "relay" : capability === "artifact" ? "artifact" : "direct"}-v1`;
-const platformLabel = (platform: YtDlpRunnerPlatform): string => platform === "dailymotion" ? "Dailymotion" : "YouTube";
+const platformLabel = (platform: YtDlpRunnerPlatform): string => platform === "dailymotion" ? "Dailymotion" : platform === "streamable" ? "Streamable" : "YouTube";
 function sign(secret: string, timestamp: string, body: YtDlpRunnerRequest | YtDlpArtifactRequest): string {
   return createHmac("sha256", secret).update(`${timestamp}\n${JSON.stringify(body)}`).digest("base64url");
 }

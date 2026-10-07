@@ -28,15 +28,19 @@ describe("yt-dlp YouTube qualification", () => {
     expect(YTDLP_QUALIFICATION_INTERVAL_MS).toBe(15_000);
   });
 
-  it("accepts at most two YouTube samples and rejects other platforms", () => {
+  it("accepts at most two reviewed samples and rejects other platforms", () => {
     const plan = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
       { id: "ordinary", url: "https://www.youtube.com/watch?v=fixture" },
       { id: "shorts", url: "https://www.youtube.com/shorts/fixture" }
     ] });
     expect(plan.samples).toHaveLength(2);
+    const streamable = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
+      { id: "streamable", url: "https://streamable.com/a0vpwa" }
+    ] });
+    expect(streamable.samples[0]).toMatchObject({ platform: "streamable", canonicalUrl: "https://streamable.com/a0vpwa" });
     expect(() => parseYtDlpQualificationPlan({ capability: "artifact", samples: [
       { id: "bad", url: "https://www.dailymotion.com/video/fixture" }
-    ] })).toThrow(/YouTube samples only/);
+    ] })).toThrow(/YouTube or Streamable/);
   });
 
   it("refuses to qualify an active YouTube capability", () => {

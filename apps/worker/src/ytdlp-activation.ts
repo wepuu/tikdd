@@ -1,7 +1,7 @@
 import type { Platform } from "@tikdd/contracts";
 import type { YtDlpDeliveryCapability } from "@tikdd/providers";
 
-const SUPPORTED = new Set(["dailymotion", "youtube"]);
+const SUPPORTED = new Set(["dailymotion", "youtube", "streamable"]);
 export interface YtDlpActivationConfiguration {
   enabled: boolean; runtimeApproved: boolean; deliveryAuditApproved: boolean;
   approvedPlatforms: readonly Platform[];

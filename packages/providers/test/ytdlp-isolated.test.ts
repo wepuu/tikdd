@@ -68,6 +68,23 @@ describe("YtDlpIsolatedProvider", () => {
     expect(resolved.result.media.thumbnailUrl).toBe("https://i.ytimg.com/vi/fixture/hqdefault.jpg");
   });
 
+  it("routes a reviewed Streamable artifact with its platform label", async () => {
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["streamable"],
+      deliveryVerifiedCapabilities: { streamable: "artifact" }, fetchImpl: async (url) => {
+        expect(url.toString()).toContain("/internal/v1/artifacts");
+        return new Response(JSON.stringify({ platform: "streamable", sourceId: "a0vpwa", title: "Example", author: null,
+          thumbnailUrl: "https://cdn-cf-east.streamable.com/media/a0vpwa.jpg", durationSeconds: 33, isLive: false, extractor: "Streamable",
+          artifact: { id: `yta_${"e".repeat(32)}`, container: "mp4", mimeType: "video/mp4", quality: "360p",
+            width: 640, height: 360, sizeBytes: 1024, sha256: "f".repeat(64),
+            expiresAt: new Date(Date.now() + 600_000).toISOString() } }), { status: 200 });
+      } });
+    const resolved = await provider.resolve({ ...input, platform: "streamable",
+      sourceUrl: "https://streamable.com/a0vpwa", canonicalUrl: "https://streamable.com/a0vpwa" });
+    expect(resolved.result.media.thumbnailUrl).toBe("https://cdn-cf-east.streamable.com/media/a0vpwa.jpg");
+    expect(resolved.candidates[0]).toMatchObject({ hostPolicyId: "ytdlp-streamable-artifact-v1",
+      artifact: { filename: "TikDD-Streamable-a0vpwa-360p.mp4" } });
+  });
+
   it("preserves sanitized Runner rate-limit and challenge semantics", async () => {
     const rateLimited = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret,
       approvedPlatforms: ["dailymotion"], deliveryVerifiedCapabilities: { dailymotion: "direct" },

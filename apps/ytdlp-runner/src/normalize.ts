@@ -12,7 +12,8 @@ const SAFE_HEADERS = new Map([
 
 const THUMBNAIL_HOSTS: Readonly<Record<YtDlpRunnerPlatform, ReadonlySet<string>>> = {
   youtube: new Set(["i.ytimg.com", "img.youtube.com"]),
-  dailymotion: new Set(["s1.dmcdn.net", "s2.dmcdn.net"])
+  dailymotion: new Set(["s1.dmcdn.net", "s2.dmcdn.net"]),
+  streamable: new Set(["cdn-cf-east.streamable.com", "cdn-cf-west.streamable.com"])
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -71,7 +72,8 @@ export function reviewedYtDlpThumbnailUrl(platform: YtDlpRunnerPlatform, value: 
     const url = new URL(candidate);
     if (
       url.protocol !== "https:" || url.username || url.password || url.port ||
-      !THUMBNAIL_HOSTS[platform].has(url.hostname.toLowerCase())
+      !THUMBNAIL_HOSTS[platform].has(url.hostname.toLowerCase()) ||
+      !/\.(?:jpe?g|png|webp)$/i.test(url.pathname)
     ) return null;
     url.hash = "";
     return url.toString();

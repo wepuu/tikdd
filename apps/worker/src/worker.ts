@@ -314,7 +314,7 @@ if (ytdlpActivation.enabled) {
   const hmacSecret = process.env.YTDLP_RUNNER_HMAC_SECRET?.trim();
   if (!hmacSecret || hmacSecret.length < 32) throw new Error("YTDLP_RUNNER_HMAC_SECRET must be configured before enabling yt-dlp.");
   providers.push(new YtDlpIsolatedProvider({ enabled: true, apiUrl: ytdlpActivation.apiUrl, hmacSecret,
-    approvedPlatforms: ytdlpActivation.approvedPlatforms.filter((value): value is "dailymotion" | "youtube" => value === "dailymotion" || value === "youtube"),
+    approvedPlatforms: ytdlpActivation.approvedPlatforms.filter((value): value is "dailymotion" | "youtube" | "streamable" => value === "dailymotion" || value === "youtube" || value === "streamable"),
     deliveryVerifiedCapabilities: ytdlpActivation.deliveryVerifiedCapabilities }));
 }
 if (enableMockProvider) {
