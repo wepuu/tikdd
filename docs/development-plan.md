@@ -2454,3 +2454,7 @@ Twitch Clip/VOD、SoundCloud、Bilibili 和 OK.ru。每个平台使用两个匿�
 ### Work Item 152 status addendum (2026-10-07)
 
 Phase 1 evidence is recorded in [Work Item 152 qualification evidence](work-item-152-ytdlp-qualification-evidence.md). No candidate passed direct or artifact qualification. Streamable is the only follow-up candidate and remains conditional because the two anonymous samples exposed video-only MP4s; it needs a separate bounded artifact POC before any adapter, gate, rollout rule, or public SEO claim. Rumble, Twitch, SoundCloud, Bilibili, and OK.ru remain non-qualified under the stated anonymous NL and delivery boundaries.
+
+### Work Item 153 status addendum (2026-10-07)
+
+The Streamable artifact POC produced one complete audio-video MP4, one valid silent-video MP4, and one deferred extractor failure. The two-sample qualification gate is therefore still open; no Streamable capability or production route was added. See [Work Item 153](work-item-153-streamable-artifact-poc.md).
