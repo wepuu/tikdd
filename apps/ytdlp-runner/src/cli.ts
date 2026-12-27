@@ -5,7 +5,8 @@ import { normalizeYtDlpOutput } from "./normalize";
 const MAXIMUM_OUTPUT_BYTES = 2 * 1_024 * 1_024;
 const EXTRACTORS: Readonly<Record<YtDlpRunnerPlatform, string>> = {
   dailymotion: "Dailymotion,-generic",
-  youtube: "Youtube,YoutubeYtBe,-youtube:tab,-generic"
+  youtube: "Youtube,YoutubeYtBe,-youtube:tab,-generic",
+  streamable: "Streamable,-generic"
 };
 
 export interface ClassifiedYtDlpFailure {
@@ -46,7 +47,7 @@ export function classifyYtDlpProcessFailure(errorOutput: string, code: number | 
 }
 
 export interface YtDlpCliInput {
-  platform: YtDlpRunnerPlatform;
+  platform: YtDlpRunnerResponse["platform"];
   url: string;
   deadlineMs: number;
   signal?: AbortSignal;
@@ -109,7 +110,7 @@ export function runProcess(command: string, args: readonly string[], timeoutMs: 
 }
 
 export function buildYtDlpPlatformArgs(platform: YtDlpRunnerPlatform): string[] {
-  if (platform === "dailymotion") return ["--no-plugin-dirs", "--use-extractors", EXTRACTORS[platform]];
+  if (platform === "dailymotion" || platform === "streamable") return ["--no-plugin-dirs", "--use-extractors", EXTRACTORS[platform]];
   const playerClient = process.env.YTDLP_YOUTUBE_PLAYER_CLIENT?.trim() || "mweb";
   const potProviderUrl = process.env.YTDLP_YOUTUBE_POT_PROVIDER_URL?.trim();
   const args = ["--use-extractors", EXTRACTORS[platform], "--extractor-args", `youtube:player-client=${playerClient}`];
@@ -132,8 +133,9 @@ export class SubprocessYtDlpCli implements YtDlpCli {
       "--socket-timeout", "10",
       "--js-runtimes", "node"
     ];
-    // YouTube's PO Token Provider is a yt-dlp plugin. Dailymotion remains
-    // plugin-free so its existing deterministic behavior is unchanged.
+    // YouTube's PO Token Provider is a yt-dlp plugin. Dailymotion and
+    // Streamable remain plugin-free so their deterministic extractor paths
+    // are isolated from YouTube runtime dependencies.
     args.push(...buildYtDlpPlatformArgs(platform));
     return args;
   }

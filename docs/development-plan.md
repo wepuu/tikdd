@@ -2450,3 +2450,19 @@ Twitch Clip/VOD、SoundCloud、Bilibili 和 OK.ru。每个平台使用两个匿�
 平台级、受限的临时产物或 relay，不创建通用代理。Reddit/VK 因现有样本需要登录态而
 暂缓。实验平台页面可以提前准备，但在 stable 提升前不进入 sitemap 或搜索索引。详见
 [Work Item 152](work-item-152-ytdlp-platform-qualification-batch.md)。
+
+### Work Item 152 status addendum (2026-10-07)
+
+Phase 1 evidence is recorded in [Work Item 152 qualification evidence](work-item-152-ytdlp-qualification-evidence.md). No candidate passed direct or artifact qualification. Streamable is the only follow-up candidate and remains conditional because the two anonymous samples exposed video-only MP4s; it needs a separate bounded artifact POC before any adapter, gate, rollout rule, or public SEO claim. Rumble, Twitch, SoundCloud, Bilibili, and OK.ru remain non-qualified under the stated anonymous NL and delivery boundaries.
+
+### Work Item 153 status addendum (2026-10-07)
+
+The Streamable artifact POC produced two complete audio-video MP4s and one valid silent-video MP4. The two-sample artifact gate is satisfied; implementation may proceed, but Delivery, browser-save, rollout and stable SEO gates remain closed. See [Work Item 153](work-item-153-streamable-artifact-poc.md).
+
+### Work Item 154 status (2026-10-07)
+
+WI154 makes the release script platform-aware: generic yt-dlp qualification starts the private
+YouTube PO Token sidecar only when YouTube is requested, while Streamable uses the isolated Runner
+alone. After merge, deployment remains closed-gate until two audio-bearing Streamable samples pass
+the artifact and browser Delivery checks. No Streamable rollout rule, Worker capability, page,
+sitemap entry or Stable SEO status is created by the implementation commit.

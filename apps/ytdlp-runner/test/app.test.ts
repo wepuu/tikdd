@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { YtDlpRunnerResponse } from "@tikdd/contracts";
 import { createYtDlpRunnerApp } from "../src/app";
+import { ArtifactValidationError } from "../src/artifact";
 import { signRunnerRequest } from "../src/auth";
 import { YtDlpProcessError, type YtDlpCli } from "../src/cli";
 
@@ -45,6 +46,25 @@ function cli(): YtDlpCli {
 }
 
 describe("yt-dlp Runner", () => {
+  it("rejects Streamable extraction and reports a silent artifact as no_media", async () => {
+    const request = { ...body, platform: "streamable" as const, url: "https://streamable.com/fixture" };
+    const artifact = { ...request, maximumHeight: 720 };
+    const app = createYtDlpRunnerApp({
+      cli: cli(), hmacSecret: secret, now: () => now,
+      artifactPreparer: { prepare: async () => { throw new ArtifactValidationError("internal detail"); } }
+    });
+    try {
+      const direct = await app.inject({ method: "POST", url: "/internal/v1/extractions", payload: request });
+      expect(direct.statusCode).toBe(400);
+      expect(direct.json()).toEqual({ error: { code: "invalid_request" } });
+      const prepared = await app.inject({ method: "POST", url: "/internal/v1/artifacts", payload: artifact,
+        headers: { "x-tikdd-timestamp": String(now),
+          "x-tikdd-signature": signRunnerRequest(secret, String(now), artifact) } });
+      expect(prepared.statusCode).toBe(422);
+      expect(prepared.json()).toEqual({ error: { code: "no_media" } });
+    } finally { await app.close(); }
+  });
+
   it("requires a signed, platform-consistent internal request", async () => {
     const app = createYtDlpRunnerApp({ cli: cli(), hmacSecret: secret, now: () => now });
     try {

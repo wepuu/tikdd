@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DAILYMOTION_RESOLVE_POLL_MAX_ATTEMPTS,
-  DAILYMOTION_RESOLVE_POLL_WINDOW_MS,
+  ARTIFACT_RESOLVE_POLL_MAX_ATTEMPTS,
+  ARTIFACT_RESOLVE_POLL_WINDOW_MS,
   RESOLVE_POLL_INTERVAL_MS,
   RESOLVE_POLL_MAX_ATTEMPTS,
   RESOLVE_POLL_WINDOW_MS,
@@ -26,9 +26,9 @@ describe("resolve polling budget", () => {
     expect(resolvePollMaxAttempts("instagram")).toBe(RESOLVE_POLL_MAX_ATTEMPTS);
   });
 
-  it("keeps polling through the bounded Dailymotion artifact preparation", () => {
-    expect(DAILYMOTION_RESOLVE_POLL_WINDOW_MS).toBe(195_000);
-    expect(DAILYMOTION_RESOLVE_POLL_WINDOW_MS).toBeGreaterThan(180_000);
-    expect(resolvePollMaxAttempts("dailymotion")).toBe(DAILYMOTION_RESOLVE_POLL_MAX_ATTEMPTS);
+  it.each(["dailymotion", "streamable"] as const)("keeps polling through bounded %s artifact preparation", (platform) => {
+    expect(ARTIFACT_RESOLVE_POLL_WINDOW_MS).toBe(195_000);
+    expect(ARTIFACT_RESOLVE_POLL_WINDOW_MS).toBeGreaterThan(180_000);
+    expect(resolvePollMaxAttempts(platform)).toBe(ARTIFACT_RESOLVE_POLL_MAX_ATTEMPTS);
   });
 });

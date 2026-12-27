@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { verifyResolveJobPlatform } from "../src/platform-consistency";
 
 describe("resolve job platform consistency", () => {
+  it.each(["streamable.com.evil.test", "notstreamable.com", "streamable.com@evil.test"])(
+    "rejects a spoofed Streamable source %s before routing", (host) => {
+      expect(() => verifyResolveJobPlatform({
+        sourceUrl: `https://${host}/sample`,
+        platform: "streamable"
+      })).toThrow();
+    });
+
   it("returns the freshly generated canonical URL when the queue platform matches", () => {
     const result = verifyResolveJobPlatform({
       sourceUrl: "https://twitter.com/tikdd/status/123?s=20",

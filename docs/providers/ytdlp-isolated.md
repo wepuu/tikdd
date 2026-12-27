@@ -68,3 +68,15 @@ missing, no media, timeout and runtime dependency failure. Account cookies, OAut
 CAPTCHA interaction, manually copied tokens and raw upstream diagnostics remain prohibited. NoAdsDL
 continues to outrank yt-dlp, and the YouTube capability remains closed until the separate artifact
 and browser Delivery proof succeeds.
+
+## Streamable artifact review
+
+Work Item 153 adds Streamable to the Runner's closed review surface. The owner-supplied `a0vpwa`
+sample and one prior public sample produced complete audio/video MP4-family artifacts; another
+public sample was a legitimate silent source and is not accepted by the artifact gate. Streamable
+therefore remains disabled until a separate browser Delivery proof authorizes the
+`ytdlp-streamable-artifact-v1` policy. The Runner uses only the reviewed `Streamable,-generic`
+extractor path, validates the prepared file with `ffprobe` for both video and audio streams, and
+accepts thumbnails only from `cdn-cf-east.streamable.com` or `cdn-cf-west.streamable.com` with an
+image extension. No Streamable page, sitemap entry, rollout rule, or production gate is opened by
+the qualification work.

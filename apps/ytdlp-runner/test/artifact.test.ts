@@ -1,16 +1,17 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ArtifactCapacityError, ARTIFACT_TTL_MS, MAXIMUM_ARTIFACT_BYTES, YtDlpArtifactStore } from "../src/artifact";
+import { ArtifactCapacityError, ArtifactValidationError, ARTIFACT_TTL_MS, MAXIMUM_ARTIFACT_BYTES, YtDlpArtifactStore } from "../src/artifact";
 
 describe("yt-dlp temporary artifact store", () => {
   it("prepares one bounded MP4 with an opaque id and removes it after TTL", async () => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
     let current = 1_800_000_000_000;
     try {
-      const store = new YtDlpArtifactStore(root, async (_command, args) => {
+      const store = new YtDlpArtifactStore(root, async (command, args) => {
+        expect(command).toBe("yt-dlp");
         const output = args[args.indexOf("--output") + 1]!;
         expect(args.join(" ")).toContain("height<=720");
         expect(args.join(" ")).toContain('"thumbnail":%(thumbnail)j');
@@ -34,14 +35,15 @@ describe("yt-dlp temporary artifact store", () => {
   it("keeps a valid artifact when the optional thumbnail is missing or unsafe", async () => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
     try {
-      const store = new YtDlpArtifactStore(root, async (_command, args) => {
+      const store = new YtDlpArtifactStore(root, async (command, args) => {
+        expect(command).toBe("yt-dlp");
         const output = args[args.indexOf("--output") + 1]!;
         await writeFile(output.replace("%(ext)s", "mp4"), Buffer.from([0, 1]));
-        return JSON.stringify({ sourceId: "sample", title: "Sample", extractor: "Dailymotion",
+        return JSON.stringify({ sourceId: "sample", title: "Sample", extractor: "Youtube",
           thumbnail: "https://evil.example.test/fixture.jpg", width: 320, height: 180 });
       }, "yt-dlp", Date.now, () => "d".repeat(32));
-      const result = await store.prepare({ requestId: "req-thumbnail", platform: "dailymotion",
-        url: "https://www.dailymotion.com/video/sample", deadlineMs: 175_000, maximumHeight: 720 });
+      const result = await store.prepare({ requestId: "req-thumbnail", platform: "youtube",
+        url: "https://www.youtube.com/watch?v=sample", deadlineMs: 175_000, maximumHeight: 720 });
       expect(result.thumbnailUrl).toBeNull();
       expect(result.artifact.sizeBytes).toBe(2);
     } finally { await rm(root, { recursive: true, force: true }); }
@@ -52,7 +54,8 @@ describe("yt-dlp temporary artifact store", () => {
     let release!: () => void;
     const blocked = new Promise<void>((resolve) => { release = resolve; });
     try {
-      const first = new YtDlpArtifactStore(root, async (_command, args) => {
+      const first = new YtDlpArtifactStore(root, async (command, args) => {
+        expect(command).toBe("yt-dlp");
         await blocked;
         const output = args[args.indexOf("--output") + 1]!;
         await writeFile(output.replace("%(ext)s", "mp4"), Buffer.from([1]));
@@ -65,7 +68,8 @@ describe("yt-dlp temporary artifact store", () => {
       release();
       await running;
 
-      const oversized = new YtDlpArtifactStore(root, async (_command, args) => {
+      const oversized = new YtDlpArtifactStore(root, async (command, args) => {
+        expect(command).toBe("yt-dlp");
         const output = args[args.indexOf("--output") + 1]!;
         const path = output.replace("%(ext)s", "mp4");
         await writeFile(path, Buffer.from([1]));
@@ -75,5 +79,61 @@ describe("yt-dlp temporary artifact store", () => {
       await expect(oversized.prepare({ ...input, requestId: "req-4" })).rejects.toThrow(/size/i);
       expect((await readdir(root)).some((name) => name.includes("c".repeat(32)))).toBe(false);
     } finally { release?.(); await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("probes Streamable within its deadline and starts TTL at commit even with an old upstream mtime", async () => {
+    const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
+    let current = 1_800_000_000_000;
+    const commands: string[] = [];
+    try {
+      const store = new YtDlpArtifactStore(root, async (command, args, timeout) => {
+        commands.push(command);
+        if (command === "ffprobe") {
+          expect(timeout).toBe(2_000);
+          expect(args).toContain("stream=codec_type:stream_disposition=attached_pic:format=format_name");
+          return JSON.stringify({ streams: [{ codec_type: "video" }, { codec_type: "audio" }],
+            format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2" } });
+        }
+        expect(args).toContain("Streamable,-generic");
+        const path = args[args.indexOf("--output") + 1]!.replace("%(ext)s", "mp4");
+        await writeFile(path, Buffer.from([1, 2]));
+        await utimes(path, new Date(0), new Date(0));
+        current += 173_000;
+        return JSON.stringify({ sourceId: "fixture", title: "Fixture", extractor: "Streamable",
+          thumbnail: "https://cdn-cf-west.streamable.com/media/fixture.jpg#fragment", height: 360 });
+      }, "yt-dlp", () => current);
+      const result = await store.prepare({ requestId: "req-fixture", platform: "streamable",
+        url: "https://streamable.com/fixture", deadlineMs: 175_000, maximumHeight: 720 });
+      expect(commands).toEqual(["yt-dlp", "ffprobe"]);
+      expect(result.thumbnailUrl).toBe("https://cdn-cf-west.streamable.com/media/fixture.jpg");
+      expect(Date.parse(result.artifact.expiresAt)).toBe(current + ARTIFACT_TTL_MS);
+      current += ARTIFACT_TTL_MS - 1;
+      await store.cleanup();
+      expect(await readdir(root)).toEqual([`${result.artifact.id}.mp4`]);
+      current += 2;
+      await store.cleanup();
+      expect(await readdir(root)).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it.each([
+    ["no audio", [{ codec_type: "video" }], "mov"],
+    ["no video", [{ codec_type: "audio" }], "mp4"],
+    ["only cover art", [{ codec_type: "audio" }, { codec_type: "video", disposition: { attached_pic: 1 } }], "mp4"],
+    ["wrong container", [{ codec_type: "video" }, { codec_type: "audio" }], "webm"]
+  ])("rejects a Streamable artifact with %s", async (_reason, streams, formatName) => {
+    const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
+    try {
+      const store = new YtDlpArtifactStore(root, async (command, args) => {
+        if (command === "ffprobe") return JSON.stringify({ streams, format: { format_name: formatName } });
+        const output = args[args.indexOf("--output") + 1]!;
+        await writeFile(output.replace("%(ext)s", "mp4"), Buffer.from([0, 1]));
+        return JSON.stringify({ sourceId: "silent", title: "Silent", extractor: "Streamable", height: 360 });
+      }, "yt-dlp", Date.now, () => "e".repeat(32));
+      await expect(store.prepare({ requestId: "req-silent", platform: "streamable",
+        url: "https://streamable.com/fixture", deadlineMs: 175_000, maximumHeight: 720 }))
+        .rejects.toBeInstanceOf(ArtifactValidationError);
+      expect(await readdir(root)).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 });

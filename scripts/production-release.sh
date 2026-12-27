@@ -94,6 +94,14 @@ verify_worker_runtime_config() {
     echo "Worker configuration revision mismatch; expected $expected_revision, actual ${actual_revision:-missing}." >&2
     return 78
   fi
+  for gate in ENABLE_YTDLP_PROVIDER YTDLP_RUNTIME_APPROVED YTDLP_DELIVERY_AUDIT_APPROVED YTDLP_APPROVED_PLATFORMS YTDLP_DELIVERY_VERIFIED_CAPABILITIES; do
+    expected_gate="$(read_release_value "$gate")"
+    actual_gate="$(printf '%s\n' "$env_dump" | awk -F= -v key="$gate" '$1==key { sub(/^[^=]*=/, ""); print; exit }')"
+    if [ "$actual_gate" != "$expected_gate" ]; then
+      echo "Worker yt-dlp runtime mismatch for $gate." >&2
+      return 78
+    fi
+  done
 
   verify_provider_gate_triplet() {
     provider_label="$1"
@@ -298,8 +306,7 @@ start_ytdlp_pot_provider() {
 }
 
 start_ytdlp_runner() {
-  ytdlp_approved_platforms="$(release_value YTDLP_APPROVED_PLATFORMS "")"
-  case ",$ytdlp_approved_platforms," in
+  case ",$1," in
     *,youtube,*) start_ytdlp_pot_provider ;;
   esac
   artifact_dir="$(release_value TIKDD_YTDLP_ARTIFACT_DIR "/var/lib/tikdd/ytdlp-artifacts")"
@@ -309,7 +316,12 @@ start_ytdlp_runner() {
   esac
   [ ! -L "$artifact_dir" ] || { echo "TIKDD_YTDLP_ARTIFACT_DIR cannot be a symbolic link." >&2; return 78; }
   install -d -o 1000 -g 1000 -m 0700 "$artifact_dir"
-  compose --profile ytdlp up -d --force-recreate --wait ytdlp-runner
+  # Reuse an unchanged healthy Runner during closed qualification.
+  compose --profile ytdlp up -d --wait ytdlp-runner
+  verify_ytdlp_runner
+}
+
+verify_ytdlp_runner() {
   compose --profile ytdlp exec -T ytdlp-runner node -e \
     'fetch("http://127.0.0.1:9100/healthz").then(async r=>{const b=await r.json();if(!r.ok||b.service!=="ytdlp-runner"||typeof b.version!=="string")process.exit(1)}).catch(()=>process.exit(1))'
 }
@@ -384,7 +396,7 @@ verify_ytdlp_qualification_input() {
     echo "yt-dlp qualification input must use the reviewed runtime path." >&2
     return 78
   }
-  [ -f "$qualification_input" ] && [ -r "$qualification_input" ] || {
+  [ ! -L "$qualification_input" ] && [ -f "$qualification_input" ] && [ -r "$qualification_input" ] || {
     echo "yt-dlp qualification input is missing or unreadable." >&2
     return 78
   }
@@ -398,6 +410,33 @@ verify_ytdlp_qualification_input() {
     echo "yt-dlp qualification input must be owned by service UID 1000." >&2
     return 78
   }
+}
+
+verify_ytdlp_qualification_platforms() {
+  case "$1" in
+    youtube|streamable|youtube,streamable|streamable,youtube) ;;
+    *) echo "TIKDD_YTDLP_QUALIFICATION_PLATFORMS must list one or two unique reviewed platforms." >&2; return 78 ;;
+  esac
+}
+
+run_ytdlp_qualification() {
+  qualification_platforms="$1"
+  acquire_lock
+  verify_ytdlp_qualification_input
+  trap 'rm -f "$qualification_input"' EXIT HUP INT TERM
+  verify_ytdlp_qualification_platforms "$qualification_platforms"
+  validate
+  # Reject a declaration/URL mismatch before touching either shared runtime.
+  compose --profile ytdlp --profile ytdlp-ops run --rm --no-deps \
+    -e "TIKDD_YTDLP_QUALIFICATION_PLATFORMS=$qualification_platforms" \
+    -e TIKDD_YTDLP_VALIDATE_ONLY=true ytdlp-qualification
+  compose --profile ytdlp pull ytdlp-runner
+  start_ytdlp_runner "$qualification_platforms"
+  compose --profile ytdlp --profile ytdlp-ops run --rm --no-deps \
+    -e "TIKDD_YTDLP_QUALIFICATION_PLATFORMS=$qualification_platforms" \
+    -e TIKDD_YTDLP_VALIDATE_ONLY=false ytdlp-qualification
+  rm -f "$qualification_input"
+  trap - EXIT HUP INT TERM
 }
 
 validate_public_web_origin() {
@@ -583,7 +622,7 @@ case "$action" in
       case ",$(release_value YTDLP_APPROVED_PLATFORMS "")," in
         *,youtube,*) compose --profile ytdlp-youtube pull ytdlp-pot-provider ;;
       esac
-      start_ytdlp_runner
+      start_ytdlp_runner "$(release_value YTDLP_APPROVED_PLATFORMS "")"
       run_stage_gate ytdlp-runner
     fi
     stage_service worker
@@ -595,13 +634,27 @@ case "$action" in
   worker-config-apply)
     acquire_lock
     validate
-    if [ "$(release_value ENABLE_COBALT_PROVIDER "false")" = "true" ]; then
-      start_cobalt_authenticated
-    fi
-    if [ "$(release_value ENABLE_YTDLP_PROVIDER "false")" = "true" ]; then
-      start_ytdlp_runner
-    fi
-    compose up -d --force-recreate --wait worker
+    case "${2:-}" in
+      --worker-only)
+        # No sidecar, registry or image changes in a platform-only window.
+        if [ "$(release_value ENABLE_COBALT_PROVIDER "false")" = "true" ]; then
+          compose --profile cobalt --profile cobalt-ops run --rm --no-deps cobalt-auth-readiness
+        fi
+        if [ "$(release_value ENABLE_YTDLP_PROVIDER "false")" = "true" ]; then
+          verify_ytdlp_runner
+        fi
+        ;;
+      "")
+        if [ "$(release_value ENABLE_COBALT_PROVIDER "false")" = "true" ]; then
+          start_cobalt_authenticated
+        fi
+        if [ "$(release_value ENABLE_YTDLP_PROVIDER "false")" = "true" ]; then
+          start_ytdlp_runner "$(release_value YTDLP_APPROVED_PLATFORMS "")"
+        fi
+        ;;
+      *) echo "Unknown worker-config-apply option." >&2; exit 64 ;;
+    esac
+    compose up -d --force-recreate --wait --no-deps worker
     verify_worker_runtime_config
     ;;
   cobalt-runtime-probe)
@@ -657,18 +710,11 @@ case "$action" in
     rm -f "$tunnel_audit_input"
     trap - EXIT HUP INT TERM
     ;;
+  ytdlp-qualification)
+    run_ytdlp_qualification "$(release_value TIKDD_YTDLP_QUALIFICATION_PLATFORMS "")"
+    ;;
   ytdlp-youtube-qualification)
-    acquire_lock
-    validate
-    verify_ytdlp_qualification_input
-    qualification_input="$(release_value TIKDD_YTDLP_QUALIFICATION_INPUT "/run/tikdd/ytdlp-qualification-input.json")"
-    trap 'rm -f "$qualification_input"' EXIT HUP INT TERM
-    compose --profile ytdlp pull ytdlp-runner
-    start_ytdlp_pot_provider
-    start_ytdlp_runner
-    compose --profile ytdlp --profile ytdlp-ops run --rm ytdlp-qualification
-    rm -f "$qualification_input"
-    trap - EXIT HUP INT TERM
+    run_ytdlp_qualification "youtube"
     ;;
   rollback)
     acquire_lock
@@ -727,7 +773,7 @@ case "$action" in
     compose --profile admin-ops run --rm admin-account "$@"
     ;;
   *)
-    echo "Usage: $0 {validate|deploy|worker-config-apply|cobalt-runtime-probe|cobalt-runtime-stop|cobalt-multimode-qualification|cobalt-tunnel-audit|ytdlp-youtube-qualification|rollback|admin-start|admin-stop|admin-account}" >&2
+    echo "Usage: $0 {validate|deploy|worker-config-apply|cobalt-runtime-probe|cobalt-runtime-stop|cobalt-multimode-qualification|cobalt-tunnel-audit|ytdlp-qualification|ytdlp-youtube-qualification|rollback|admin-start|admin-stop|admin-account}" >&2
     exit 64
     ;;
 esac

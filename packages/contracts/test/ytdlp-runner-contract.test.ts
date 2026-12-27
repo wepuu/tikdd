@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  isYtDlpDeliveryCapability,
   YtDlpArtifactRequestSchema,
   YtDlpArtifactResponseSchema,
   YtDlpRunnerErrorResponseSchema,
@@ -11,11 +12,26 @@ import {
 describe("yt-dlp Runner internal contract", () => {
   it("keeps the internal OpenAPI boundary synchronized", () => {
     const openapi = readFileSync(new URL("../../../openapi/ytdlp-runner.internal.yaml", import.meta.url), "utf8");
-    expect(openapi).toContain("enum: [dailymotion, youtube]");
+    expect(openapi.match(/enum: \[dailymotion, youtube\]/g)).toHaveLength(2);
+    expect(openapi.match(/enum: \[dailymotion, youtube, streamable\]/g)).toHaveLength(2);
     expect(openapi).toContain("name: x-tikdd-timestamp");
     expect(openapi).toContain("$ref: \"#/components/schemas/ExtractionResponse\"");
     expect(openapi).toContain("$ref: \"#/components/schemas/ArtifactResponse\"");
     expect(openapi).toContain("po_token_required");
+  });
+
+  it("allows Streamable only as a temporary artifact", () => {
+    const request = { requestId: "req-3", platform: "streamable", url: "https://streamable.com/example" };
+    expect(YtDlpArtifactRequestSchema.safeParse(request).success).toBe(true);
+    expect(YtDlpRunnerRequestSchema.safeParse(request).success).toBe(false);
+    expect(YtDlpRunnerResponseSchema.shape.platform.safeParse("streamable").success).toBe(false);
+    expect(isYtDlpDeliveryCapability("streamable", "artifact")).toBe(true);
+    for (const capability of ["direct", "relay"]) {
+      expect(isYtDlpDeliveryCapability("streamable", capability)).toBe(false);
+      expect(isYtDlpDeliveryCapability("youtube", capability)).toBe(true);
+      expect(isYtDlpDeliveryCapability("dailymotion", capability)).toBe(true);
+    }
+    expect(isYtDlpDeliveryCapability("youtube", "unknown")).toBe(false);
   });
 
   it("accepts only bounded, opaque temporary artifact metadata", () => {

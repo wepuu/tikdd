@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ResolverProvider } from "@tikdd/providers";
 import {
   YTDLP_QUALIFICATION_INTERVAL_MS,
+  assertYtDlpQualificationPlatforms,
   assertYtDlpQualificationTrafficIsolation,
   parseYtDlpQualificationPlan,
   runYtDlpQualification
@@ -23,20 +24,53 @@ const makeProvider = (): ResolverProvider => ({
   }))
 });
 
-describe("yt-dlp YouTube qualification", () => {
+describe("yt-dlp qualification", () => {
+  const streamableSample = { id: "first", url: "https://streamable.com/fixture" };
+
+  it.each(["direct", "relay"])("rejects %s for any plan containing Streamable", (capability) => {
+    expect(() => parseYtDlpQualificationPlan({ capability, samples: [
+      { id: "ordinary", url: "https://www.youtube.com/watch?v=fixture" }, streamableSample
+    ] })).toThrow(/artifact/);
+  });
+
+  it("requires the exact declared set of platforms and distinct sample URLs", () => {
+    const plan = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
+      streamableSample, { id: "second", url: "https://streamable.com/another" }
+    ] });
+    expect(() => assertYtDlpQualificationPlatforms(plan, "streamable")).not.toThrow();
+    for (const declared of [undefined, "", "youtube", "streamable,", "streamable,streamable", "youtube,streamable"]) {
+      expect(() => assertYtDlpQualificationPlatforms(plan, declared)).toThrow(/match sample/);
+    }
+    expect(() => assertYtDlpQualificationTrafficIsolation(plan, { verifiedCapabilities: "streamable:artifact" }))
+      .toThrow(/active Worker/);
+    expect(() => parseYtDlpQualificationPlan({ capability: "artifact", samples: [
+      streamableSample, { ...streamableSample, id: "second" }
+    ] })).toThrow(/distinct URLs/);
+    const mixed = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
+      streamableSample, { id: "ordinary", url: "https://www.youtube.com/watch?v=fixture" }
+    ] });
+    expect(() => assertYtDlpQualificationPlatforms(mixed, "youtube,streamable")).not.toThrow();
+    expect(() => assertYtDlpQualificationPlatforms(mixed, "youtube,youtube")).toThrow(/match sample/);
+    expect(() => assertYtDlpQualificationPlatforms(mixed, "youtube")).toThrow(/match sample/);
+  });
+
   it("matches the Runner YouTube admission interval", () => {
     expect(YTDLP_QUALIFICATION_INTERVAL_MS).toBe(15_000);
   });
 
-  it("accepts at most two YouTube samples and rejects other platforms", () => {
+  it("accepts at most two reviewed samples and rejects other platforms", () => {
     const plan = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
       { id: "ordinary", url: "https://www.youtube.com/watch?v=fixture" },
       { id: "shorts", url: "https://www.youtube.com/shorts/fixture" }
     ] });
     expect(plan.samples).toHaveLength(2);
+    const streamable = parseYtDlpQualificationPlan({ capability: "artifact", samples: [
+      { id: "streamable", url: "https://streamable.com/a0vpwa" }
+    ] });
+    expect(streamable.samples[0]).toMatchObject({ platform: "streamable", canonicalUrl: "https://streamable.com/a0vpwa" });
     expect(() => parseYtDlpQualificationPlan({ capability: "artifact", samples: [
       { id: "bad", url: "https://www.dailymotion.com/video/fixture" }
-    ] })).toThrow(/YouTube samples only/);
+    ] })).toThrow(/YouTube or Streamable/);
   });
 
   it("refuses to qualify an active YouTube capability", () => {

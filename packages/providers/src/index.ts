@@ -192,7 +192,8 @@ export {
   type NoAdsThumbnailStatus,
   type NoAdsContentType
 } from "./adapters/noadsdl";
-export { YtDlpIsolatedProvider, type YtDlpDeliveryCapability, type YtDlpIsolatedProviderOptions } from "./adapters/ytdlp-isolated";
+export { isYtDlpDeliveryCapability, type YtDlpDeliveryCapability } from "@tikdd/contracts";
+export { YtDlpIsolatedProvider, type YtDlpIsolatedProviderOptions } from "./adapters/ytdlp-isolated";
 export {
   NineXBuddyProvider,
   createNineXBuddyAuthToken,

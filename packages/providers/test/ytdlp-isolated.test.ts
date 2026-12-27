@@ -1,9 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { YtDlpIsolatedProvider } from "../src/adapters/ytdlp-isolated";
+import { StaticRolloutSource } from "@tikdd/rollout-control";
+import { describe, expect, it, vi } from "vitest";
+import { ProviderRouter, YtDlpIsolatedProvider } from "../src/index";
 
 const secret = "provider-runner-secret-that-is-long-enough";
 const input = { taskId: "tsk_0123456789abcdef0123456789abcdef", sourceUrl: "https://www.dailymotion.com/video/x123",
   canonicalUrl: "https://www.dailymotion.com/video/x123", platform: "dailymotion" as const };
+const streamableInput = { ...input, platform: "streamable" as const,
+  sourceUrl: "https://streamable.com/sample", canonicalUrl: "https://streamable.com/sample" };
+const streamablePayload = { platform: "streamable", sourceId: "sample", title: "Example", author: null,
+  thumbnailUrl: "https://cdn-cf-east.streamable.com/media/sample.jpg", durationSeconds: 33, isLive: false, extractor: "Streamable",
+  artifact: { id: `yta_${"e".repeat(32)}`, container: "mp4", mimeType: "video/mp4", quality: "360p",
+    width: 640, height: 360, sizeBytes: 1024, sha256: "f".repeat(64),
+    expiresAt: new Date(Date.now() + 600_000).toISOString() } };
 const payload = { platform: "dailymotion", sourceId: "x123", title: "Example", author: null, thumbnailUrl: null,
   durationSeconds: 30, isLive: false, extractor: "Dailymotion", formats: [{ sourceFormatId: "http-720", container: "mp4",
     protocol: "https", quality: "720p", width: 1280, height: 720, fps: 30, bitrateKbps: 800, estimatedBytes: 1000,
@@ -66,6 +74,64 @@ describe("YtDlpIsolatedProvider", () => {
     expect(resolved.candidates[0]).toMatchObject({ hostPolicyId: "ytdlp-youtube-artifact-v1",
       artifact: { filename: "TikDD-YouTube-short-fixture-360p.mp4" } });
     expect(resolved.result.media.thumbnailUrl).toBe("https://i.ytimg.com/vi/fixture/hqdefault.jpg");
+  });
+
+  it.each(["direct", "relay"] as const)("never offers Streamable %s or contacts the Runner", async (capability) => {
+    const fetchImpl = vi.fn();
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["streamable"],
+      deliveryVerifiedCapabilities: { streamable: capability }, fetchImpl });
+    expect(provider.manifest.platforms.find(({ platform }) => platform === "streamable")?.deliveryModes).toEqual([]);
+    await expect(provider.resolve(streamableInput)).rejects.toMatchObject({ failureCode: "unsupported_url", retryable: false });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("keeps a verified capability out of the route until its platform is approved", () => {
+    const provider = new YtDlpIsolatedProvider({ enabled: true, approvedPlatforms: ["youtube", "dailymotion"],
+      deliveryVerifiedCapabilities: { youtube: "artifact", dailymotion: "artifact", streamable: "artifact" } });
+    expect(provider.manifest.platforms.find(({ platform }) => platform === "streamable")?.deliveryModes).toEqual([]);
+  });
+
+  it("routes exactly one Streamable artifact only after rollout and keeps the public result sanitized", async () => {
+    const fetchImpl = vi.fn(async () => Response.json(streamablePayload));
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["streamable"],
+      deliveryVerifiedCapabilities: { streamable: "artifact" }, fetchImpl });
+    const options = { production: true, region: "nl" };
+    const closed = new ProviderRouter([provider], options);
+    await expect(closed.resolve(streamableInput)).rejects.toMatchObject({ attempts: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const router = new ProviderRouter([provider], { ...options, rolloutSource: new StaticRolloutSource(true) });
+    const { resolution, attempts } = await router.resolve(streamableInput);
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(new URL("http://ytdlp-runner:9100/internal/v1/artifacts"), expect.anything());
+    expect(attempts).toMatchObject([{ providerId: "ytdlp-isolated", priority: 250, status: "succeeded", platform: "streamable" }]);
+    expect(resolution.result.media.thumbnailUrl).toBe(streamablePayload.thumbnailUrl);
+    expect(resolution.result.formats).toMatchObject([{ hasVideo: true, hasAudio: true }]);
+    expect(JSON.stringify(resolution.result)).not.toMatch(/yta_|targetUrl|downloadUrl/);
+    expect(resolution.candidates).toMatchObject([{ hostPolicyId: "ytdlp-streamable-artifact-v1",
+      kind: "artifact", mode: "temporary-object", artifact: { filename: "TikDD-Streamable-sample-360p.mp4" } }]);
+  });
+
+  it("refuses to relabel an artifact from another platform", async () => {
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["streamable"],
+      deliveryVerifiedCapabilities: { streamable: "artifact" },
+      fetchImpl: async () => Response.json({ ...streamablePayload, platform: "youtube" }) });
+    await expect(provider.resolve(streamableInput)).rejects.toMatchObject({ failureCode: "provider_schema_changed", retryable: false });
+  });
+
+  it("refuses to relabel a progressive response from another platform", async () => {
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["dailymotion"],
+      deliveryVerifiedCapabilities: { dailymotion: "direct" },
+      fetchImpl: async () => Response.json({ ...payload, platform: "youtube" }) });
+    await expect(provider.resolve(input)).rejects.toMatchObject({ failureCode: "provider_schema_changed", retryable: false });
+  });
+
+  it("rejects silent Streamable sources without replaying the job", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ error: { code: "no_media" } }, { status: 422 }));
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["streamable"],
+      deliveryVerifiedCapabilities: { streamable: "artifact" }, fetchImpl });
+    await expect(provider.resolve(streamableInput)).rejects.toMatchObject({
+      failureCode: "invalid_result", retryable: false, fallbackAllowed: true
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("preserves sanitized Runner rate-limit and challenge semantics", async () => {

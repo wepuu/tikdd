@@ -7,7 +7,7 @@ import {
   verifyRunnerRequestSignature
 } from "./auth";
 import { YtDlpProcessError, type YtDlpCli } from "./cli";
-import { ArtifactCapacityError } from "./artifact";
+import { ArtifactCapacityError, ArtifactValidationError } from "./artifact";
 import { YtDlpAdmissionGate } from "./admission";
 
 export interface YtDlpArtifactPreparer {
@@ -24,6 +24,7 @@ export interface CreateYtDlpRunnerAppOptions {
 
 function failureCode(error: unknown, fallback: YtDlpRunnerFailureCode): YtDlpRunnerFailureCode {
   if (error instanceof YtDlpProcessError) return error.failureCode;
+  if (error instanceof ArtifactValidationError) return "no_media";
   if (error instanceof Error && /timed out|cancelled/i.test(error.message)) return "timeout";
   return fallback;
 }

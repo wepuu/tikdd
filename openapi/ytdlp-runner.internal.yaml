@@ -171,7 +171,7 @@ components:
       required: [requestId, platform, url, deadlineMs, maximumHeight]
       properties:
         requestId: { type: string, maxLength: 100 }
-        platform: { type: string, enum: [dailymotion, youtube] }
+        platform: { type: string, enum: [dailymotion, youtube, streamable] }
         url: { type: string, format: uri, maxLength: 2048 }
         deadlineMs: { type: integer, minimum: 30000, maximum: 180000 }
         maximumHeight: { type: integer, minimum: 144, maximum: 720 }
@@ -180,7 +180,7 @@ components:
       additionalProperties: false
       required: [platform, sourceId, title, author, thumbnailUrl, durationSeconds, isLive, extractor, artifact]
       properties:
-        platform: { type: string, enum: [dailymotion, youtube] }
+        platform: { type: string, enum: [dailymotion, youtube, streamable] }
         sourceId: { type: string, maxLength: 200 }
         title: { type: string, maxLength: 500 }
         author: { type: [string, "null"], maxLength: 200 }
