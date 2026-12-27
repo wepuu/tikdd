@@ -73,7 +73,7 @@ export function reviewedYtDlpThumbnailUrl(platform: YtDlpRunnerPlatform, value: 
     if (
       url.protocol !== "https:" || url.username || url.password || url.port ||
       !THUMBNAIL_HOSTS[platform].has(url.hostname.toLowerCase()) ||
-      !/\.(?:jpe?g|png|webp)$/i.test(url.pathname)
+      (platform === "streamable" && !/\.(?:jpe?g|png|webp)$/i.test(url.pathname))
     ) return null;
     url.hash = "";
     return url.toString();
@@ -83,7 +83,7 @@ export function reviewedYtDlpThumbnailUrl(platform: YtDlpRunnerPlatform, value: 
 }
 
 export function normalizeYtDlpOutput(
-  platform: YtDlpRunnerPlatform,
+  platform: YtDlpRunnerResponse["platform"],
   value: unknown
 ): YtDlpRunnerResponse {
   const payload = record(value);

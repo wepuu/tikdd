@@ -504,8 +504,12 @@ TIKDD_RELEASE_ENV=/etc/tikdd/production.env \
 scripts/production-release.sh worker-config-apply
 ```
 
-It force-recreates only `worker`, waits for health, and verifies the selected configuration revision
-and FDown gate values from inside the container. The rollout rule must remain disabled until this
+The default operation refreshes enabled private runtimes before recreating Worker. When changing
+only the approved platform list and capabilities against unchanged, deployed runtimes, append
+`--worker-only`. This checks Cobalt authentication and Runner readiness when enabled and recreates
+only Worker with `--no-deps`. Never use that option to apply registry, image or sidecar changes.
+Both paths wait for health and verify the configuration revision, Provider gates and yt-dlp
+platform bindings inside the container. The rollout rule must remain disabled until this
 check passes. A bare Compose command without `TIKDD_PRODUCTION_ENV_FILE` may resolve
 `TIKDD_PRODUCTION_ENV_FILE` from an older versioned environment file and must not be used for
 Provider activation.

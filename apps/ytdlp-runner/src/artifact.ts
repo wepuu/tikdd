@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, statfs, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import {
   YtDlpArtifactResponseSchema,
@@ -46,6 +46,23 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+function validateStreamableProbe(output: string): void {
+  let probe: { streams?: unknown; format?: { format_name?: unknown } } | null;
+  try {
+    probe = JSON.parse(output);
+  } catch {
+    throw new ArtifactValidationError("The prepared artifact metadata is invalid.");
+  }
+  const streams = Array.isArray(probe?.streams) ? probe.streams : [];
+  const hasVideo = streams.some((stream) => stream?.codec_type === "video" && !stream.disposition?.attached_pic);
+  const hasAudio = streams.some((stream) => stream?.codec_type === "audio");
+  const formats = probe?.format?.format_name;
+  if (!hasVideo || !hasAudio || typeof formats !== "string" ||
+      !formats.split(",").some((name) => ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"].includes(name))) {
+    throw new ArtifactValidationError("The prepared artifact is not a complete MP4 video.");
+  }
+}
+
 export class YtDlpArtifactStore {
   private active = false;
   constructor(
@@ -89,6 +106,7 @@ export class YtDlpArtifactStore {
     const id = `yta_${suffix}`;
     const work = join(this.root, `.work-${suffix}`);
     const finalPath = join(this.root, `${id}.mp4`);
+    const deadline = this.now() + input.deadlineMs;
     try {
       await this.cleanup();
       await this.assertCapacity();
@@ -100,6 +118,9 @@ export class YtDlpArtifactStore {
         "--ignore-config", "--no-config-locations", "--no-playlist", "--no-cache-dir",
         "--quiet", "--no-warnings", "--no-simulate", "--socket-timeout", "10", "--js-runtimes", "node",
         ...buildYtDlpPlatformArgs(input.platform),
+        ...(input.platform === "streamable" ? [
+          "--output-na-placeholder", "null", "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
+        ] : []),
         "--max-filesize", String(MAXIMUM_ARTIFACT_BYTES), "--format", format,
         "--merge-output-format", "mp4", "--remux-video", "mp4", "--output", outputTemplate,
         "--print", printed, "--", input.url
@@ -110,27 +131,17 @@ export class YtDlpArtifactStore {
       if (!details.isFile() || details.size <= 0 || details.size > MAXIMUM_ARTIFACT_BYTES) {
         throw new ArtifactValidationError("The prepared artifact size is invalid.");
       }
-      const probeOutput = await this.run("ffprobe", [
-        "-v", "error", "-show_entries", "stream=codec_type:format=format_name,duration",
-        "-of", "json", preparedPath
-      ], 10_000, input.signal);
-      let probe: { streams?: unknown; format?: unknown };
-      try {
-        probe = JSON.parse(probeOutput) as { streams?: unknown; format?: unknown };
-      } catch {
-        throw new ArtifactValidationError("The prepared artifact metadata is invalid.");
+      if (input.platform === "streamable") {
+        const remaining = deadline - this.now();
+        if (remaining <= 0) throw new Error("Artifact preparation timed out.");
+        validateStreamableProbe(await this.run("ffprobe", [
+          "-v", "error", "-protocol_whitelist", "file",
+          "-show_entries", "stream=codec_type:stream_disposition=attached_pic:format=format_name",
+          "-of", "json", preparedPath
+        ], Math.min(10_000, remaining), input.signal));
       }
-      const streams = Array.isArray(probe.streams) ? probe.streams : [];
-      const hasVideo = streams.some((stream) => stream !== null && typeof stream === "object" && (stream as { codec_type?: unknown }).codec_type === "video");
-      const hasAudio = streams.some((stream) => stream !== null && typeof stream === "object" && (stream as { codec_type?: unknown }).codec_type === "audio");
-      const formatNames = probe.format !== null && typeof probe.format === "object" && typeof (probe.format as { format_name?: unknown }).format_name === "string"
-        ? (probe.format as { format_name: string }).format_name.split(",").map((value) => value.trim().toLowerCase())
-        : [];
-      const mp4Family = new Set(["mov", "mp4", "m4a", "3gp", "3g2", "mj2"]);
-      if (!hasVideo || !hasAudio || !formatNames.some((name) => mp4Family.has(name))) {
-        throw new ArtifactValidationError("The prepared artifact is not a complete MP4 video.");
-      }
-      await rename(preparedPath, finalPath);
+      const checksum = await sha256(preparedPath);
+      const committedAt = this.now();
       const height = safeNumber(metadata.height);
       const width = safeNumber(metadata.width);
       const response = YtDlpArtifactResponseSchema.parse({
@@ -148,17 +159,20 @@ export class YtDlpArtifactStore {
           width: width && Number.isInteger(width) ? width : null,
           height: height && Number.isInteger(height) ? Math.min(height, input.maximumHeight) : null,
           sizeBytes: details.size,
-          sha256: await sha256(finalPath),
-          expiresAt: new Date(this.now() + ARTIFACT_TTL_MS).toISOString()
+          sha256: checksum,
+          expiresAt: new Date(committedAt + ARTIFACT_TTL_MS).toISOString()
         }
       });
+      // yt-dlp can preserve an old Last-Modified. Start the janitor clock at publication.
+      await utimes(preparedPath, new Date(committedAt), new Date(committedAt));
+      await rename(preparedPath, finalPath);
       return response;
-    } catch (error) {
-      await rm(finalPath, { force: true });
-      throw error;
     } finally {
-      await rm(work, { recursive: true, force: true });
-      this.active = false;
+      try {
+        await rm(work, { recursive: true, force: true });
+      } finally {
+        this.active = false;
+      }
     }
   }
 }

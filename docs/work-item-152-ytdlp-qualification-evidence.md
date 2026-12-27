@@ -6,7 +6,7 @@ Date: 2026-10-07 (UTC)
 
 The phase used the production yt-dlp Runner image already deployed on NL:
 
-`ghcr.io/wepuu/tikdd-release-ytdlp-runner:git-28787b0f70b55afa5c9274af3af336f5290f8f5d@sha256:548a3dd5d59be70a2c08dc6862bb866d49e19767e9158d31651436dc2eeb54fa`
+`ghcr.io/wepuu/tikdd-release-ytdlp-runner:git-28787b0f70b55afa5c9277643af336f5290f8f5d@sha256:548a3dd5d59be70a2c08dc6862bb866d49e19767e9158d31651436dc2eeb54fa`
 
 The probe ran inside the existing `tikdd_provider-egress` network. It was sequential,
 anonymous, single-attempt per sample, bounded to a 40-second process deadline and a 1 KiB
@@ -38,4 +38,3 @@ prove bounded video/audio acquisition, FFmpeg assembly, artifact ownership/expir
 ticket use, and one browser save before any manifest or rollout is considered. If no audio
 candidate can be obtained safely, close the POC as no-media. Third-party Provider and Cobalt
 routes remain ahead of yt-dlp when they exist.
-

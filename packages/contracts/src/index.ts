@@ -284,10 +284,21 @@ export type Delivery = z.infer<typeof DeliverySchema>;
 
 export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable"]);
 export type YtDlpRunnerPlatform = z.infer<typeof YtDlpRunnerPlatformSchema>;
+const YtDlpExtractionPlatformSchema = YtDlpRunnerPlatformSchema.extract(["dailymotion", "youtube"]);
+export type YtDlpDeliveryCapability = "direct" | "relay" | "artifact";
+
+export function isYtDlpDeliveryCapability(
+  platform: YtDlpRunnerPlatform,
+  capability: unknown
+): capability is YtDlpDeliveryCapability {
+  return capability === "artifact"
+    ? YtDlpRunnerPlatformSchema.safeParse(platform).success
+    : (capability === "direct" || capability === "relay") && YtDlpExtractionPlatformSchema.safeParse(platform).success;
+}
 
 export const YtDlpRunnerRequestSchema = z.strictObject({
   requestId: z.string().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/),
-  platform: YtDlpRunnerPlatformSchema,
+  platform: YtDlpExtractionPlatformSchema,
   url: z.string().url().max(2_048),
   deadlineMs: z.number().int().min(5_000).max(35_000).default(30_000)
 });
@@ -345,7 +356,7 @@ export const YtDlpRunnerFormatSchema = z.strictObject({
 export type YtDlpRunnerFormat = z.infer<typeof YtDlpRunnerFormatSchema>;
 
 export const YtDlpRunnerResponseSchema = z.strictObject({
-  platform: YtDlpRunnerPlatformSchema,
+  platform: YtDlpExtractionPlatformSchema,
   sourceId: z.string().min(1).max(200),
   title: z.string().min(1).max(500),
   author: z.string().max(200).nullable(),

@@ -1,13 +1,12 @@
 import { createHash, createHmac } from "node:crypto";
 import { ResolveResultSchema, YtDlpArtifactRequestSchema, YtDlpArtifactResponseSchema, YtDlpRunnerErrorResponseSchema, YtDlpRunnerRequestSchema, YtDlpRunnerResponseSchema,
-  type ProviderDeliveryMode, type YtDlpArtifactRequest, type YtDlpRunnerPlatform, type YtDlpRunnerRequest } from "@tikdd/contracts";
+  isYtDlpDeliveryCapability, type YtDlpDeliveryCapability, type ProviderDeliveryMode, type YtDlpArtifactRequest, type YtDlpRunnerPlatform, type YtDlpRunnerRequest } from "@tikdd/contracts";
 import { ProviderResolutionSchema, assertDeliveryTargetPolicy } from "@tikdd/delivery-core";
 import { ProviderError } from "../errors";
 import type { ProviderManifest, ResolveInput, ResolverProvider } from "../index";
 import { createResolveResult, type ParsedFormat, type ProviderFetch } from "./shared";
 
 const SUPPORTED_PLATFORMS = ["dailymotion", "youtube", "streamable"] as const;
-export type YtDlpDeliveryCapability = "direct" | "relay" | "artifact";
 export interface YtDlpIsolatedProviderOptions {
   enabled?: boolean; apiUrl?: string; hmacSecret?: string;
   approvedPlatforms?: readonly YtDlpRunnerPlatform[];
@@ -57,20 +56,23 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
   readonly manifest: ProviderManifest;
   private readonly apiUrl: URL;
   private readonly hmacSecret: string;
-  private readonly approvedPlatforms: ReadonlySet<YtDlpRunnerPlatform>;
-  private readonly capabilities: Readonly<Partial<Record<YtDlpRunnerPlatform, YtDlpDeliveryCapability>>>;
+  private readonly capabilities = new Map<YtDlpRunnerPlatform, YtDlpDeliveryCapability>();
   private readonly fetchImpl: ProviderFetch;
   constructor(options: YtDlpIsolatedProviderOptions = {}) {
     this.apiUrl = new URL("/internal/v1/extractions", options.apiUrl ?? "http://ytdlp-runner:9100/");
     if (!["http:", "https:"].includes(this.apiUrl.protocol) || this.apiUrl.username || this.apiUrl.password) throw new Error("The yt-dlp Runner URL is invalid.");
     this.hmacSecret = options.hmacSecret?.trim() ?? "";
-    this.approvedPlatforms = new Set(options.approvedPlatforms ?? []);
-    this.capabilities = options.deliveryVerifiedCapabilities ?? {};
+    for (const platform of SUPPORTED_PLATFORMS) {
+      const capability = options.deliveryVerifiedCapabilities?.[platform];
+      if (options.approvedPlatforms?.includes(platform) && isYtDlpDeliveryCapability(platform, capability)) {
+        this.capabilities.set(platform, capability);
+      }
+    }
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.manifest = { id: "ytdlp-isolated", displayName: "yt-dlp (isolated)", kind: "yt-dlp", enabled: options.enabled ?? false,
-      regions: ["nl"], timeoutMs: Object.values(this.capabilities).includes("artifact") ? 180_000 : 35_000, costWeight: 95,
+      regions: ["nl"], timeoutMs: [...this.capabilities.values()].includes("artifact") ? 180_000 : 35_000, costWeight: 95,
       platforms: SUPPORTED_PLATFORMS.map((platform) => {
-        const capability = this.capabilities[platform];
+        const capability = this.capabilities.get(platform);
         return { platform, priority: platform === "dailymotion" ? 300 : 250,
           deliveryModes: capability ? [modeFor(capability)] : [],
           verificationStatus: capability ? "delivery_verified" : "fixture_verified" };
@@ -78,8 +80,8 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
   }
   async resolve(input: ResolveInput) {
     const platform = input.platform as YtDlpRunnerPlatform;
-    const capability = this.capabilities[platform];
-    if (!SUPPORTED_PLATFORMS.includes(platform) || !this.approvedPlatforms.has(platform) || !capability) throw new ProviderError("yt-dlp is not delivery-approved for this platform.", "unsupported_url", false, true);
+    const capability = this.capabilities.get(platform);
+    if (!capability) throw new ProviderError("yt-dlp is not delivery-approved for this platform.", "unsupported_url", false, true);
     if (this.hmacSecret.length < 32) throw new ProviderError("yt-dlp Runner authentication is not configured.", "authentication_required", false, false);
     const artifact = capability === "artifact";
     const body = artifact
@@ -111,6 +113,7 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
       let normalized: ReturnType<typeof YtDlpArtifactResponseSchema.parse>;
       try { normalized = YtDlpArtifactResponseSchema.parse(JSON.parse(await readBoundedJson(response))); }
       catch { throw new ProviderError("The isolated yt-dlp artifact response was invalid.", "provider_schema_changed", false, true); }
+      if (normalized.platform !== platform) throw new ProviderError("The isolated yt-dlp artifact platform did not match.", "provider_schema_changed", false, true);
       const result = ResolveResultSchema.parse({ schemaVersion: "1.0",
         source: { platform: input.platform, canonicalUrl: input.canonicalUrl },
         media: { id: createHash("sha256").update(input.canonicalUrl).digest("hex").slice(0, 16),
@@ -135,6 +138,7 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
     let normalized: ReturnType<typeof YtDlpRunnerResponseSchema.parse>;
     try { normalized = YtDlpRunnerResponseSchema.parse(JSON.parse(await readBoundedJson(response))); }
     catch { throw new ProviderError("The isolated yt-dlp response was invalid.", "provider_schema_changed", false, true); }
+    if (normalized.platform !== platform) throw new ProviderError("The isolated yt-dlp extraction platform did not match.", "provider_schema_changed", false, true);
     const formats = normalized.formats.filter((format) => format.protocol === "https" && format.container === "mp4" && format.hasVideo && format.hasAudio);
     if (formats.length === 0) throw new ProviderError("yt-dlp returned no progressive MP4.", "invalid_result", false, true);
     const result = createResolveResult("ytdlp-isolated", "yt-dlp", input, { title: normalized.title, author: normalized.author,

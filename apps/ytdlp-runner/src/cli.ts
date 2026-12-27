@@ -47,7 +47,7 @@ export function classifyYtDlpProcessFailure(errorOutput: string, code: number | 
 }
 
 export interface YtDlpCliInput {
-  platform: YtDlpRunnerPlatform;
+  platform: YtDlpRunnerResponse["platform"];
   url: string;
   deadlineMs: number;
   signal?: AbortSignal;
