@@ -1,43 +1,46 @@
 # TikDD agent guide
 
-## Scope
+TikDD resolves media links across languages. Keep the SEO Web app, control-plane API,
+resolver Workers and Delivery service decoupled.
 
-TikDD is a multilingual media-resolution tool. Keep the SEO web application, control-plane API,
-resolver workers, and media delivery path decoupled.
+## Work items
 
-## Required boundaries
+- For scope and acceptance criteria, use the relevant entry in [the roadmap](docs/development-plan.md)
+  and its linked work item. When resuming, check Git and any relevant PR or deployment state
+  before repeating an operation. Preserve unrelated changes.
+- Complete the authorized stages without asking again for routine steps. If one stage is blocked,
+  finish independent work and report what passed, what remains unverified and why.
+- Before changing a service boundary, read the affected package README and relevant
+  [ADRs](docs/architecture/adr/README.md). Add an ADR for decisions that change persistence,
+  task states, provider selection or media delivery.
+- For releases, follow [production deployment](docs/production-deployment.md). Verify the deployed
+  commit, active Worker configuration and platform rollout separately before claiming a route is live.
 
-- Provider-specific fields must never cross `packages/providers` without normalization through
-  `@tikdd/contracts`.
-- Platform IDs are catalog slugs, not a closed enum. Add/review explicit host rules and spoofed-host
-  tests in `@tikdd/platform`; do not accept arbitrary hosts through a generic extractor.
-- Every provider owns a runtime-validated manifest. Platform support and priority belong in that
-  manifest, never in Web/API conditionals.
-- Fallback must be sequential and bounded. Preserve typed terminal versus retryable/fallback errors
-  and persist the sanitized attempt ledger.
-- Do not add downloadable URLs to the public resolve-result model. Delivery credentials and
-  upstream headers belong to the delivery service.
-- Treat every submitted URL and every upstream response as untrusted input.
-- Never turn the delivery service into a general-purpose proxy. New providers require an explicit
-  host allowlist and redirect validation.
-- Task and result pages must remain non-indexable. Only stable localized content pages belong in
-  sitemaps.
-- Mock providers are development-only and must refuse to start in production.
+## Implementation boundaries
 
-## Working agreement
+- **Platforms** — Use catalog slugs and explicit host rules in `@tikdd/platform`. Cover spoofed
+  hosts in tests. Never accept arbitrary hosts through a generic extractor.
+- **Providers** — Each provider's runtime-validated manifest owns platform support and priority.
+  Keep routing decisions out of Web/API conditionals. Mock providers must refuse production startup.
+- **Fallback** — Keep attempts sequential and bounded. Distinguish terminal errors, retries and
+  fallback eligibility. Persist the sanitized attempt ledger.
+- **Contracts** — Normalize provider-specific fields through `@tikdd/contracts` before they leave
+  `packages/providers`. Update OpenAPI and the matching contract together.
+- **Delivery** — Treat submitted URLs and upstream responses as untrusted. Require an explicit
+  host allowlist and validate every redirect. Never expose a general-purpose proxy. Public resolve
+  results must omit download URLs. Delivery owns delivery credentials and upstream headers.
+- **SEO** — Keep task and result pages non-indexable. Include only stable localized content
+  pages in sitemaps.
 
-1. Read the relevant ADR and package README before changing a boundary.
-2. Update OpenAPI and `@tikdd/contracts` together.
-3. Add provider fixtures, error-decision tests, and routing contract tests for every adapter change.
-4. Run `pnpm check` before handoff.
-5. Create an ADR for decisions that alter persistence, task states, provider selection, or media
-   delivery.
+## Verification
 
-## Common commands
-
-- `pnpm infra:up` starts PostgreSQL and Redis.
-- `pnpm infra:status` reports local container health.
-- `pnpm db:migrate` applies local migrations.
-- `pnpm dev` starts all applications.
-- `pnpm smoke:local` verifies a non-original platform through API, queue, worker, and persistence.
-- `pnpm check` runs lint, type checks, tests, and production builds.
+- For every adapter change, add sanitized fixtures, error-decision tests and routing contract
+  tests. Run focused tests with `pnpm test <test-file>` while iterating.
+- Run `pnpm check` before handoff. It covers lint, type checks, tests and production builds.
+- For local integration, `pnpm dev` starts the offline Web, API, Worker and Delivery stack,
+  checks PostgreSQL and Redis and applies local migrations. Use `pnpm infra:status` for health.
+  Once ready, run `pnpm smoke:local` in another terminal to resolve the Instagram fixture.
+  `pnpm dev:stop` leaves PostgreSQL and Redis running.
+- For live download verification, confirm the selected provider in the attempt ledger, redeem
+  the ticket and check the saved file's size and expected media tracks. Keep signed URLs, cookies,
+  tokens and raw upstream responses out of logs and evidence.
