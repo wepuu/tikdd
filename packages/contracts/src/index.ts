@@ -121,6 +121,20 @@ export const ProviderManifestSchema = z
   });
 export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
 
+// Single public Worker per deployment/region. This is an observation, never a rollout grant.
+export const WORKER_MANIFEST_TTL_MS = 60_000;
+export const workerManifestKey = (deployment: string, region: string) =>
+  `tikdd:worker-manifests:v1:${deployment}:${region}`;
+export const WorkerManifestsSchema = z.object({
+  deployment: z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  region: RegionIdSchema,
+  observedAt: z.number().int().positive(),
+  manifests: z.array(ProviderManifestSchema).max(64)
+}).refine(value =>
+  new Set(value.manifests.map(item=>item.id)).size === value.manifests.length &&
+  value.manifests.every(item=>item.enabled && item.kind !== "mock")
+);
+
 export const ProviderFailureCodeSchema = z.enum([
   "invalid_url",
   "unsupported_url",
