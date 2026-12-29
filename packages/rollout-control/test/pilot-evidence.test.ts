@@ -9,6 +9,27 @@ const base = {
 };
 
 describe("pilot evidence aggregation", () => {
+  it("attributes pre-midnight attempts to the durable UTC outcome without stretching latency", () => {
+    const resolutions = [{...base,taskId:"overnight",terminalAt:"2026-08-11T00:00:00.000Z"}];
+    expect(aggregatePilotEvidenceDay({ utcDay:"2026-08-10",resolutions,deliveries:[] })).toEqual([]);
+    const [day] = aggregatePilotEvidenceDay({ utcDay:"2026-08-11",resolutions,deliveries:[] });
+    expect(day).toMatchObject({ distinctResolutionTasks:1,latencyP95Ms:2000,sourceWatermark:resolutions[0]!.terminalAt });
+  });
+
+  it("preserves the historical v1 failure taxonomy", () => {
+    const [day] = aggregatePilotEvidenceDay({utcDay:"2026-08-10",taxonomyVersion:1,deliveries:[],
+      resolutions:[{...base,taskId:"historical",failureCode:"provider_unavailable"}]});
+    expect(day?.resolutionFailureCounts).toEqual({timeout:1});
+  });
+
+  it("separates unavailable responses from actual timeouts in new evidence", () => {
+    const [day] = aggregatePilotEvidenceDay({ utcDay: "2026-08-10", taxonomyVersion: 2, resolutions: [
+      { ...base, taskId: "slow" },
+      { ...base, taskId: "upstream", failureCode: "provider_unavailable" }
+    ], deliveries: [] });
+    expect(day?.resolutionFailureCounts).toEqual({timeout: 1, unavailable: 1});
+    expect(buildPilotEvidence([day!]).timeoutRateBps).toBe(5000);
+  });
   it("collapses queue retries to one exact-tuple task sample", () => {
     const [day] = aggregatePilotEvidenceDay({ utcDay: "2026-08-10", now: new Date("2026-08-13T00:00:00Z"), resolutions: [
       { ...base, taskId: "task-a" },

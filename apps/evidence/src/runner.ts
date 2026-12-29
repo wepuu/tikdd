@@ -61,12 +61,15 @@ export async function runEvidenceCycle(input:{evidence:PilotEvidenceRepository;p
       const toDay=dayAt(startedAt,-1);const fromDay=dayAt(startedAt,-policy.evaluationDays);
       const days=await input.evidence.listDailyEvidence({providerId:policy.providerId,platform:policy.platform,
         region:policy.region,observationClass:policy.observationClass,fromDay,toDay});
-      const evidence=days.length===policy.evaluationDays ? buildPilotEvidence(days,startedAt) : missingEvidence(policy,startedAt);
+      const compatible = days.length === policy.evaluationDays && days.every(day =>
+        day.aggregationVersion === policy.aggregationVersion && day.taxonomyVersion === policy.taxonomyVersion &&
+        day.completeness !== "open");
+      const evidence=compatible ? buildPilotEvidence(days,startedAt) : missingEvidence(policy,startedAt);
       const current=currentSnapshot.guards.find((guard)=>guard.providerId===policy.providerId&&guard.platform===policy.platform&&guard.region===policy.region)??null;
       const next=evaluatePilotGuard({policy,evidence,operatorAllocationBps:authorization.allocationBps,currentGuard:current,now:startedAt});
       if (!materiallyChanged(current,next)) continue;
       await input.pilot.applyGuard({guard:next,expectedRevision:current?.revision??null,actorId:input.configuration.ownerId,
-        sampleSummary:summary(evidence),expectedRolloutRevision:authorization.snapshotRevision,verifyEvidenceRevisions:days.length===policy.evaluationDays});
+        sampleSummary:summary(evidence),expectedRolloutRevision:authorization.snapshotRevision,verifyEvidenceRevisions:compatible});
       changedGuardCount+=1;
     }
     const snapshot=await input.pilot.loadGuardSnapshot();

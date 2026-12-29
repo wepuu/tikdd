@@ -187,8 +187,10 @@ export class AdminQualificationRepository {
       if(!row||Number(row.revision)!==command.expectedProposalRevision)throw new AdminQualificationConflictError("Calibration proposal changed before policy lock.");
       const policy=PilotPolicySchema.parse(row.proposed_policy);const evidence=await client.query<QueryResultRow>(`SELECT aggregate_revision::text,completeness FROM provider_daily_evidence
         WHERE provider_id=$1 AND platform=$2 AND region=$3 AND observation_class='internal'
-          AND utc_day>=$4::timestamptz::date AND utc_day<$5::timestamptz::date AND expires_at>NOW() ORDER BY utc_day`,
-        [command.providerId,command.platform,command.region,policy.calibrationStartedAt,policy.calibrationCompletedAt]);
+          AND utc_day>=$4::timestamptz::date AND utc_day<$5::timestamptz::date AND expires_at>NOW()
+          AND aggregation_version=$6 AND taxonomy_version=$7 ORDER BY utc_day`,
+        [command.providerId,command.platform,command.region,policy.calibrationStartedAt,policy.calibrationCompletedAt,
+          policy.aggregationVersion,policy.taxonomyVersion]);
       if(evidence.rows.length!==3||evidence.rows.some(item=>item.completeness!=="sealed")||
         evidence.rows.map(item=>Number(item.aggregate_revision)).join(",")!==policy.calibrationDayRevisions.join(","))
         throw new AdminQualificationConflictError("The proposal evidence is no longer the exact three sealed revisions.");
