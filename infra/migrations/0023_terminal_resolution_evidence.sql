@@ -79,7 +79,9 @@ BEGIN
     GRANT INSERT ON provider_resolution_observations TO tikdd_api;
   END IF;
   IF EXISTS (SELECT FROM pg_roles WHERE rolname='tikdd_ops') THEN
-    GRANT SELECT,DELETE ON provider_resolution_observations TO tikdd_ops;
+    -- FOR UPDATE SKIP LOCKED requires UPDATE on at least one column.
+    -- Keep the sampled outcome and all attribution columns immutable to cleanup.
+    GRANT SELECT,DELETE,UPDATE (observation_id) ON provider_resolution_observations TO tikdd_ops;
     GRANT SELECT ON resolution_evidence_cutover TO tikdd_ops;
   END IF;
 END $grant$;
