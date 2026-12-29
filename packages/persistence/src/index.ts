@@ -132,6 +132,9 @@ export interface IssuedDeliveryTicket {
   hostPolicyId: string;
 }
 
+export type TicketRejection = "candidate_missing" | "task_unavailable" | "candidate_expired" | "policy_rejected";
+export type RedemptionRejection = "ticket_unknown" | "ticket_replayed" | "ticket_expired" | "target_unavailable";
+
 export interface DeliveryEvidenceContext {
   ticketId: string;
   providerId: string;
@@ -621,6 +624,8 @@ export class TaskRepository {
     formatId: string;
     tokenHash: Uint8Array;
     maximumTtlMs: number;
+    acceptPolicy?: (ticket: Pick<IssuedDeliveryTicket, "providerId" | "hostPolicyId" | "mode">) => boolean;
+    onRejected?: (reason: TicketRejection) => void;
   }): Promise<IssuedDeliveryTicket | null> {
     const id = DeliveryTicketRecordIdSchema.parse(input.id);
     const tokenHash = Buffer.from(input.tokenHash);
@@ -631,33 +636,43 @@ export class TaskRepository {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const selected = await client.query<TicketCandidateRow>(
-        `SELECT '' AS ticket_id,dc.id AS candidate_id,dc.task_id,dc.format_id,dc.provider_id,dc.mode,
-           dc.platform,dc.region,dc.observation_class,
-           dc.host_policy_id, dc.encryption_algorithm, dc.encryption_key_id, dc.encryption_iv,
-           dc.encrypted_payload, dc.authentication_tag, dc.expires_at AS candidate_expires_at,
-           rt.expires_at AS task_expires_at, NOW() AS database_now
+      const selected = await client.query<Pick<TicketCandidateRow,
+        "candidate_id"|"provider_id"|"mode"|"platform"|"region"|"observation_class"|"host_policy_id"|
+        "candidate_expires_at"|"task_expires_at"|"database_now"> & { task_status: string }>(
+        `SELECT dc.id AS candidate_id,dc.provider_id,dc.mode,dc.platform,dc.region,dc.observation_class,
+           dc.host_policy_id,dc.expires_at AS candidate_expires_at,rt.status AS task_status,
+           rt.expires_at AS task_expires_at, clock_timestamp() AS database_now
          FROM delivery_candidates dc
          JOIN resolve_tasks rt ON rt.id = dc.task_id
-         WHERE dc.task_id = $1 AND dc.format_id = $2 AND rt.status = 'succeeded'
-           AND dc.expires_at > NOW() AND rt.expires_at > NOW()
+         WHERE dc.task_id = $1 AND dc.format_id = $2
          FOR SHARE OF dc, rt`,
         [input.taskId, input.formatId]
       );
       const row = selected.rows[0];
-      if (!row) {
+      if (!row || row.task_status !== "succeeded" || row.task_expires_at <= row.database_now ||
+          row.candidate_expires_at <= row.database_now || (input.acceptPolicy && !input.acceptPolicy({
+            providerId:row.provider_id,hostPolicyId:row.host_policy_id,mode:row.mode
+          }))) {
         await client.query("ROLLBACK");
+        input.onRejected?.(!row ? "candidate_missing" :
+          row.task_status !== "succeeded" || row.task_expires_at <= row.database_now ? "task_unavailable" :
+          row.candidate_expires_at <= row.database_now ? "candidate_expired" : "policy_rejected");
         return null;
       }
       const ttlExpiry = new Date(row.database_now.getTime() + input.maximumTtlMs);
       const expiresAt = [ttlExpiry, row.candidate_expires_at, row.task_expires_at].reduce(
         (earliest, value) => (value < earliest ? value : earliest)
       );
-      await client.query(
+      const inserted = await client.query(
         `INSERT INTO delivery_tickets (id, candidate_id, mode, token_hash, expires_at)
-         VALUES ($1, $2, $3, $4, $5)`,
+         SELECT $1, $2, $3, $4, $5::timestamptz WHERE $5::timestamptz > clock_timestamp()`,
         [id, row.candidate_id, row.mode, tokenHash, expiresAt]
       );
+      if (!inserted.rowCount) {
+        await client.query("ROLLBACK");
+        input.onRejected?.(row.task_expires_at <= row.candidate_expires_at ? "task_unavailable" : "candidate_expired");
+        return null;
+      }
       await client.query(
         `INSERT INTO provider_delivery_outcomes
          (outcome_id,provider_id,platform,region,observation_class,mode,stage,result_class,duration_ms,
@@ -683,7 +698,7 @@ export class TaskRepository {
     }
   }
 
-  async redeemDeliveryTicket(tokenHashInput: Uint8Array): Promise<RedeemedDeliveryCandidate | null> {
+  async redeemDeliveryTicket(tokenHashInput: Uint8Array, onRejected?: (reason: RedemptionRejection) => void): Promise<RedeemedDeliveryCandidate | null> {
     const tokenHash = Buffer.from(tokenHashInput);
     if (tokenHash.byteLength !== 32) {
       return null;
@@ -709,6 +724,13 @@ export class TaskRepository {
       );
       const row = selected.rows[0];
       if (!row) {
+        if (onRejected) {
+          const found = await client.query<{reason: RedemptionRejection}>(
+            `SELECT CASE WHEN redeemed_at IS NOT NULL THEN 'ticket_replayed'
+              WHEN expires_at<=NOW() THEN 'ticket_expired' ELSE 'target_unavailable' END AS reason
+             FROM delivery_tickets WHERE token_hash=$1`, [tokenHash]);
+          onRejected(found.rows[0]?.reason ?? "ticket_unknown");
+        }
         await client.query("ROLLBACK");
         return null;
       }

@@ -178,6 +178,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
   const [selectedFormatId, setSelectedFormatId] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<TaskError | null>(null);
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [staleCandidate, setStaleCandidate] = useState<{taskId:string;formatId:string} | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [deliveryExpired, setDeliveryExpired] = useState(false);
   const [handoffStarted, setHandoffStarted] = useState(false);
@@ -440,6 +441,12 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ taskId: task.id, formatId })
       });
+      if (response.status === 409) {
+        setStaleCandidate({taskId:task.id,formatId});
+        setFallbackFormatId(null);
+        setDeliveryError(copy.deliveryError);
+        return null;
+      }
       if (!response.ok) throw new Error(copy.deliveryError);
       const nextDelivery = (await response.json()) as Delivery;
       setDelivery(nextDelivery);
@@ -598,6 +605,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
   const showThumbnail = Boolean(thumbnailUrl);
   const resultFormats = result?.formats ?? [];
   const selectedFormat = resultFormats.find((format) => format.id === selectedFormatId) ?? resultFormats[0];
+  const needsResolve = staleCandidate && staleCandidate.taskId === task?.id && staleCandidate.formatId === selectedFormat?.id;
   const failureIntent = publicFailureIntent(task, submissionError);
   const failureTitle = failureIntent === "rate_limited"
     ? copy.providerRateLimitedTitle
@@ -796,7 +804,10 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
                     {copy.openVideo}
                   </button>
                 ) : null}
-                <button
+                {needsResolve ? <button className="download-action" type="submit" form="resolver-form"
+                  disabled={isWorking || Boolean(deliveringFormatId)} onClick={() => { submissionKeyRef.current = null; }}>
+                  {copy.resolveAgainAction}
+                </button> : <button
                   className="download-action"
                   type="button"
                   disabled={!selectedFormat || Boolean(deliveringFormatId) || isClientDownloading}
@@ -804,7 +815,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
                 >
                   {deliveringFormatId ? <CircleNotchIcon className="spin" size={20} weight="bold" /> : <DownloadSimpleIcon size={20} weight="bold" />}
                   <span>{deliveringFormatId || isClientDownloading ? copy.preparingDownload : deliveryExpired ? copy.regenerateDownload : handoffStarted ? copy.downloadAgain : copy.download}</span>
-                </button>
+                </button>}
               </>
             )}
           </div>

@@ -12,6 +12,7 @@ import { createDatabasePool, TaskCompletionError, TaskRepository } from "./index
 
 const suffix = randomUUID().replaceAll("-", "");
 const taskId = `tsk_${suffix}`;
+const providerId = `transaction-probe-${suffix.slice(0, 10)}`;
 const formatId = `fmt_${suffix.slice(0, 20)}`;
 const firstCandidateId = `dvc_${randomUUID().replaceAll("-", "")}`;
 const replacementCandidateId = `dvc_${randomUUID().replaceAll("-", "")}`;
@@ -54,7 +55,7 @@ const result: ResolveResult = {
     }
   ],
   provenance: {
-    provider: "transaction-probe",
+    provider: providerId,
     kind: "site-adapter",
     cacheHit: false,
     resolvedAt: now.toISOString()
@@ -66,7 +67,7 @@ function encryptedCandidate(id: string, expiresAt: Date): EncryptedDeliveryCandi
   return {
     id,
     formatId,
-    providerId: "transaction-probe",
+    providerId,
     mode: "redirect",
     hostPolicyId: "transaction-probe-media-v1",
     envelope: cipher.seal(
@@ -78,7 +79,7 @@ function encryptedCandidate(id: string, expiresAt: Date): EncryptedDeliveryCandi
 }
 
 const attempt: ProviderAttempt = {
-  providerId: "transaction-probe",
+  providerId,
   providerKind: "site-adapter",
   platform: "x",
   region: "global",
@@ -123,6 +124,16 @@ try {
   assert.equal(committed.rows[0]?.attempt_count, "1");
 
   const deliveryToken = createDeliveryToken();
+  const rejected: string[] = [];
+  const invalid = {
+    id: `dtk_${randomUUID().replaceAll("-", "")}`,
+    taskId, formatId, tokenHash: hashDeliveryToken(deliveryToken), maximumTtlMs: 60_000,
+    onRejected: (reason: string) => rejected.push(reason)
+  };
+  assert.equal(await tasks.issueDeliveryTicket({...invalid,acceptPolicy:()=>false}),null);
+  assert.equal(await tasks.issueDeliveryTicket({...invalid,formatId:"fmt_missing"}),null);
+  assert.deepEqual(rejected,["policy_rejected","candidate_missing"]);
+  // Reusing the same token hash below also proves a rejected policy minted no ticket.
   const issued = await tasks.issueDeliveryTicket({
     id: `dtk_${randomUUID().replaceAll("-", "")}`,
     taskId,
@@ -133,7 +144,10 @@ try {
   assert.equal(issued?.mode, "redirect");
   const redeemed = await tasks.redeemDeliveryTicket(hashDeliveryToken(deliveryToken));
   assert.equal(redeemed?.candidate.id, firstCandidateId);
-  assert.equal(await tasks.redeemDeliveryTicket(hashDeliveryToken(deliveryToken)), null);
+  assert.equal(await tasks.redeemDeliveryTicket(hashDeliveryToken(deliveryToken),invalid.onRejected), null);
+  assert.equal(rejected.at(-1),"ticket_replayed");
+  assert.equal(await tasks.redeemDeliveryTicket(hashDeliveryToken(createDeliveryToken()),invalid.onRejected),null);
+  assert.equal(rejected.at(-1),"ticket_unknown");
 
   await assert.rejects(
     tasks.completeWithResolution(
@@ -159,8 +173,15 @@ try {
   assert.equal(rolledBack.rows[0]?.first_candidate_count, "1");
   assert.equal(rolledBack.rows[0]?.replacement_candidate_count, "0");
   assert.equal(rolledBack.rows[0]?.attempt_count, "1");
+  const observations = await pool.query(
+    "SELECT status, result_format_count, candidate_count FROM provider_resolution_observations WHERE provider_id=$1",
+    [providerId]
+  );
+  assert.deepEqual(observations.rows, [{ status: "succeeded", result_format_count: 1, candidate_count: 1 }]);
   process.stdout.write("Delivery transaction commit and rollback verification passed.\n");
 } finally {
   await pool.query("DELETE FROM resolve_tasks WHERE id = $1", [taskId]);
+  await pool.query("DELETE FROM provider_resolution_observations WHERE provider_id=$1", [providerId]);
+  await pool.query("DELETE FROM provider_delivery_outcomes WHERE provider_id=$1", [providerId]);
   await pool.end();
 }
