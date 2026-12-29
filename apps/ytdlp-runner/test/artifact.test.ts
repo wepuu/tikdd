@@ -36,6 +36,10 @@ describe("yt-dlp temporary artifact store", () => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
     try {
       const store = new YtDlpArtifactStore(root, async (command, args) => {
+        if (command === "ffprobe") return JSON.stringify({
+          streams:[{codec_type:"video"},{codec_type:"audio"}],format:{format_name:"mp4"}
+        });
+        expect(args[args.indexOf("--output-na-placeholder")+1]).toBe("null");
         expect(command).toBe("yt-dlp");
         const output = args[args.indexOf("--output") + 1]!;
         await writeFile(output.replace("%(ext)s", "mp4"), Buffer.from([0, 1]));
@@ -47,6 +51,21 @@ describe("yt-dlp temporary artifact store", () => {
       expect(result.thumbnailUrl).toBeNull();
       expect(result.artifact.sizeBytes).toBe(2);
     } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it("does not publish a YouTube video missing its audio track", async () => {
+    const root = await mkdtemp(join(tmpdir(),"tikdd-ytdlp-"));
+    try {
+      const store = new YtDlpArtifactStore(root,async (command,args) => {
+        if (command==="ffprobe") return JSON.stringify({streams:[{codec_type:"video"}],format:{format_name:"mp4"}});
+        await writeFile(args[args.indexOf("--output")+1]!.replace("%(ext)s","mp4"),Buffer.from([1,2]));
+        return JSON.stringify({sourceId:"fixture",height:360});
+      });
+      await expect(store.prepare({requestId:"req-incomplete",platform:"youtube",
+        url:"https://www.youtube.com/watch?v=sample",deadlineMs:175_000,maximumHeight:720}))
+        .rejects.toBeInstanceOf(ArtifactValidationError);
+      expect(await readdir(root)).toEqual([]);
+    } finally { await rm(root,{recursive:true,force:true}); }
   });
 
   it("rejects concurrent preparation and removes an oversized partial artifact", async () => {

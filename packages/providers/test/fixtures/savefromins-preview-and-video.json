@@ -1,0 +1,7 @@
+{
+  "success": true,
+  "data": {
+    "resources": [{"type":"image","format":"jpg","download_mode":"direct","download_url":"https://scontent-iad3-1.cdninstagram.com/preview.jpg"}],
+    "media": [{"resources":[{"type":"video","format":"mp4","download_mode":"direct","download_url":"https://scontent-iad3-1.cdninstagram.com/reel.mp4"}]}]
+  }
+}

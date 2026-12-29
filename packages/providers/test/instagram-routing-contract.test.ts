@@ -42,6 +42,17 @@ async function provider(
 }
 
 describe("production-shaped Instagram routing contract", () => {
+  it("finds a nested direct video behind a preview in one approved request", async () => {
+    const calls: string[] = [];
+    const router = new ProviderRouter([await provider(calls, "savefromins-preview-and-video.json")],
+      {region:"nl",production:true,rolloutSource:allow});
+    const {resolution,attempts} = await router.resolve(input);
+    expect(calls).toHaveLength(1);
+    expect(attempts).toHaveLength(1);
+    expect(resolution.candidates).toMatchObject([{hostPolicyId:"savefromins-instagram-media-v2"}]);
+    expect(JSON.stringify(resolution.result)).not.toContain("cdninstagram.com");
+  });
+
   it("locks the exact platform, region and delivery capability", async () => {
     const manifest = (await provider([])).manifest;
     expect(manifest.regions).toEqual(["nl"]);

@@ -46,7 +46,7 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function validateStreamableProbe(output: string): void {
+function validateMediaProbe(output: string): void {
   let probe: { streams?: unknown; format?: { format_name?: unknown } } | null;
   try {
     probe = JSON.parse(output);
@@ -118,8 +118,9 @@ export class YtDlpArtifactStore {
         "--ignore-config", "--no-config-locations", "--no-playlist", "--no-cache-dir",
         "--quiet", "--no-warnings", "--no-simulate", "--socket-timeout", "10", "--js-runtimes", "node",
         ...buildYtDlpPlatformArgs(input.platform),
+        "--output-na-placeholder", "null",
         ...(input.platform === "streamable" ? [
-          "--output-na-placeholder", "null", "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
+          "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
         ] : []),
         "--max-filesize", String(MAXIMUM_ARTIFACT_BYTES), "--format", format,
         "--merge-output-format", "mp4", "--remux-video", "mp4", "--output", outputTemplate,
@@ -131,10 +132,10 @@ export class YtDlpArtifactStore {
       if (!details.isFile() || details.size <= 0 || details.size > MAXIMUM_ARTIFACT_BYTES) {
         throw new ArtifactValidationError("The prepared artifact size is invalid.");
       }
-      if (input.platform === "streamable") {
+      if (input.platform === "streamable" || input.platform === "youtube") {
         const remaining = deadline - this.now();
         if (remaining <= 0) throw new Error("Artifact preparation timed out.");
-        validateStreamableProbe(await this.run("ffprobe", [
+        validateMediaProbe(await this.run("ffprobe", [
           "-v", "error", "-protocol_whitelist", "file",
           "-show_entries", "stream=codec_type:stream_disposition=attached_pic:format=format_name",
           "-of", "json", preparedPath
