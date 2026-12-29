@@ -2466,3 +2466,16 @@ YouTube PO Token sidecar only when YouTube is requested, while Streamable uses t
 alone. After merge, deployment remains closed-gate until two audio-bearing Streamable samples pass
 the artifact and browser Delivery checks. No Streamable rollout rule, Worker capability, page,
 sitemap entry or Stable SEO status is created by the implementation commit.
+
+### P1 · Download reliability after the production baseline
+
+See [ADR-0067](architecture/adr/0067-terminal-evidence-and-runtime-inventory.md). Local work
+covers terminal evidence and error taxonomy, single-attempt Instagram parsing, pre-issue
+policy validation, explicit recovery after ticket conflicts, YouTube artifact integrity,
+runtime Provider reporting, Stable-only indexing and ad loading controls.
+
+Keep production acceptance separate. Verify a fresh full UTC day and sealed v2 replay after
+cleanup. Confirm the public Worker snapshot, rollout and usable delivery for each route.
+Do not count a healthy container, a successful parse, or a ticket as a verified saved file.
+Instagram still requires recovery of its upstream business error before any success claim.
+Media expansion and resource-controlled HD processing remain subsequent work.
