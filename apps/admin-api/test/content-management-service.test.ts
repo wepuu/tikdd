@@ -34,5 +34,15 @@ describe("Admin content management",()=>{
     expect(writes.savePageDraft).toHaveBeenCalledTimes(starterPageRecords().length);
     const repeat=await instance.bootstrapStarterContent({reason:'Apply the reviewed multilingual content pack.',confirmation:'starter-content',idempotencyKey:'starter-bootstrap-0002'},'owner_tikdd');
     expect(repeat).toMatchObject({createdPageCount:0,createdSharedCount:0,preview:{state:'ready'}});
+    const beta = pages.find(page => page.locale === "en" && page.platform === "instagram");
+    beta.state = "published";
+    beta.seo = {...beta.seo, indexable:true, includeInSitemap:true};
+    const preview = async () => (await instance.getSeoTechnicalView()).passports.find(
+      page => page.pageId === beta.pageId && page.locale === "en"
+    );
+    expect(await preview()).toMatchObject({indexableEligible:false,blockers:[]});
+    expect(beta.seo.indexable).toBe(true);
+    beta.state = "ready";
+    expect((await preview())?.blockers).toContain("platform_not_eligible");
   });
 });

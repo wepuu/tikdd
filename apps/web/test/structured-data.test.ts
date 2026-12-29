@@ -56,7 +56,7 @@ describe("published structured data", () => {
     expect(document).toBeNull();
   });
 
-  it("adds breadcrumbs only after an eligible platform page is indexable", () => {
+  it("suppresses breadcrumbs for a legacy snapshot with indexable Instagram Beta", () => {
     const eligible = { ...instagram, seo: { ...instagram.seo, indexable: true, includeInSitemap: true } };
     const document = buildStructuredData({
       page: eligible,
@@ -64,8 +64,7 @@ describe("published structured data", () => {
       siteName: "TikDD",
       siteUrl: "https://www.tikdd.cc"
     });
-    expect(document?.["@graph"].map((node) => node["@type"])).toEqual(["FAQPage", "HowTo", "BreadcrumbList"]);
-    expect(JSON.stringify(document)).toContain("https://www.tikdd.cc/en/instagram-downloader");
+    expect(document).toBeNull();
   });
 
   it("escapes inline-script terminators without changing the parsed data", () => {
