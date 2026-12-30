@@ -48,6 +48,8 @@ import {
   RedisCircuitStore,
   RedisProviderRoutingHealthSource
 } from "@tikdd/routing-health";
+import { parseProbeSamples, startDownloadProbes } from "./download-probes";
+import type { ProviderRouterOptions } from "@tikdd/providers";
 import { Worker } from "bullmq";
 import Redis from "ioredis";
 import { RedisRoutePolicyStore, RuntimeRoutePolicySource } from "@tikdd/route-policy";
@@ -321,7 +323,7 @@ if (ytdlpActivation.enabled) {
 if (enableMockProvider) {
   providers.push(new MockProvider(catalogPlatforms));
 }
-const router = new ProviderRouter(providers, {
+const routingOptions: ProviderRouterOptions = {
   region: workerRegion,
   maxAttempts: routeMaxAttempts,
   rolloutSource: rolloutRuntime.source,
@@ -337,7 +339,12 @@ const router = new ProviderRouter(providers, {
   ...(providerHealth.enabled && providerHealth.policy
     ? { healthSource: new RedisProviderRoutingHealthSource(circuitStore, providerHealth.policy) }
     : {})
-});
+};
+const router = new ProviderRouter(providers, routingOptions);
+const probeTimer = production && !internalWindowEndsAt && providerHealth.enabled && process.env.DOWNLOAD_PROBE_SAMPLES
+  ? startDownloadProbes({samples:parseProbeSamples(process.env.DOWNLOAD_PROBE_SAMPLES), providers,
+      routing:routingOptions, store:circuitStore, tasks, redis, deployment:deploymentId})
+  : null;
 let healthRefreshLoop: HealthRefreshLoop | null = null;
 if (providerHealth.enabled && providerHealth.policy) {
   healthRefreshLoop = startHealthRefreshLoop({
@@ -447,6 +454,7 @@ if (manifestTimer) void publishManifests();
 
 const close = async (signal: string) => {
   if (manifestTimer) clearInterval(manifestTimer);
+  if (probeTimer) clearInterval(probeTimer);
   process.stdout.write(`Worker received ${signal}; shutting down.\n`);
   healthRefreshLoop?.stop();
   rolloutRuntime.stop();

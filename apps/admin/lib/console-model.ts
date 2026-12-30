@@ -305,6 +305,20 @@ export function deriveAlerts(snapshot: AdminConsoleSnapshot): ConsoleAlert[] {
     alerts.push({ id: "routes-unavailable", severity: "critical", title: "路线状态不可读取", detail: "保持现有运行状态，并检查 Admin API 与路由健康数据源。", target: "runtime", actionLabel: "检查运行依赖" });
   } else {
     pushRouteAlerts(alerts, snapshot.routes.data.routes);
+    for (const row of snapshot.routes.data.downloadHealth ?? []) {
+      const known = row.sent + row.received + row.failed;
+      const responses = row.saved + row.unsaved;
+      const degraded = row.failed >= 2 && row.failed * 2 >= known;
+      const reported = row.unsaved >= 2 && row.unsaved * 2 >= responses;
+      if (!degraded && !reported && !row.probeFailures) continue;
+      alerts.push({
+        id: `download:${row.platform}:${row.region}:${row.providerId}`,
+        severity: degraded || reported ? "critical" : "warning",
+        title: `${row.platform.toUpperCase()} · ${row.providerId} / ${row.region} 下载异常`,
+        detail: `近 24 小时传输失败 ${row.failed}/${known}，用户报告未保存 ${row.unsaved}/${responses}，探测失败 ${row.probeFailures}/${row.probes}。请检查对应线路。`,
+        target: "routing", actionLabel: "检查线路"
+      });
+    }
     const disabledCapabilities = snapshot.routes.data.routes.filter(({ manifestEnabled }) => !manifestEnabled).length;
     if (disabledCapabilities > 0) {
       alerts.push({ id: "manifest-disabled", severity: "notice", title: `${disabledCapabilities} 条 Provider 能力未在此部署启用`, detail: "这是代码与部署配置的只读基线，不是运行故障；启用仍需代码和部署评审。", target: "coverage", actionLabel: "查看能力覆盖" });

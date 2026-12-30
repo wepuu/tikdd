@@ -235,7 +235,15 @@ export const AdminPlatformProjectionSchema = z.strictObject({
   seoReady: z.boolean()
 });
 
+const downloadCount = z.number().int().nonnegative();
+export const DownloadHealthRowSchema = z.strictObject({
+  providerId: AdminProviderIdSchema, platform: PlatformIdSchema, region: RegionIdSchema,
+  started: downloadCount, received: downloadCount, sent: downloadCount, failed: downloadCount,
+  aborted: downloadCount, saved: downloadCount, unsaved: downloadCount, probes: downloadCount,
+  probeFailures: downloadCount, lastProbe: AdminTimestampSchema.nullable()
+});
 export const AdminRouteListSchema = z.strictObject({
+  downloadHealth: z.array(DownloadHealthRowSchema).max(2000).optional(),
   schemaVersion: AdminSchemaVersionSchema,
   generatedAt: AdminTimestampSchema,
   degradedSources: z.array(AdminDegradedSourceSchema).max(8),

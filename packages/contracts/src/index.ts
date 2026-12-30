@@ -285,6 +285,12 @@ export const CreateDeliveryRequestSchema = z.object({
 });
 export type CreateDeliveryRequest = z.infer<typeof CreateDeliveryRequestSchema>;
 
+export const DownloadFeedbackSchema = z.strictObject({
+  id: z.string().regex(/^dtk_[a-f0-9]{32}$/),
+  outcome: z.enum(["received", "invalid", "network", "saved", "failed"])
+});
+export type DownloadFeedback = z.infer<typeof DownloadFeedbackSchema>;
+
 export const DeliverySchema = z.object({
   id: z.string().min(1),
   mode: ProviderDeliveryModeSchema,

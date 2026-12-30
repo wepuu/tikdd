@@ -247,6 +247,9 @@ button.compact-format { cursor: pointer; }
 .compact-format.is-selected .radio-dot { border: 4px solid var(--blue); }
 .download-action { width: 100%; min-height: 48px; color: #fff; background: linear-gradient(112deg, #34a9ff, #3e77ff 52%, #9854ee); border: 2px solid rgba(255, 255, 255, 0.7); border-radius: 12px; box-shadow: 0 0 0 1px rgba(67, 115, 255, 0.5), 0 9px 22px rgba(80, 88, 222, 0.22); font-size: 0.75rem; font-weight: 720; }
 .delivery-handoff { margin-bottom: 10px; padding: 10px; background: rgba(238, 249, 247, 0.82); border: 1px solid rgba(46, 191, 152, 0.28); border-radius: 12px; }
+.save-feedback { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; margin-top:8px; font-size:0.8rem; color:#31574f; }
+.save-feedback button { border:1px solid #a4cfc4; border-radius:8px; padding:6px 12px; background:#fff; color:#155e53; cursor:pointer; }
+.save-feedback button:hover { background:#e1f6ee; }
 .delivery-handoff p, .delivery-note { margin: 0; color: #3f5f59; font-size: 0.72rem; line-height: 1.45; text-align: center; }
 .delivery-note.is-error { color: var(--danger); }
 .result-state-panel { min-height: 164px; padding: 18px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; color: #4f5f7a; background: rgba(247, 249, 255, 0.76); border: 1px solid var(--line); border-radius: 12px; }
