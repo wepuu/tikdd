@@ -192,6 +192,27 @@ export class OperationalDiagnosticsRepository {
     }));
   }
 
+  async listDownloadHealth(since: Date) {
+    const rows = await this.pool.query<{
+      providerId:string; platform:string; region:string; started:number; received:number;
+      sent:number; failed:number; aborted:number; saved:number; unsaved:number;
+      probes:number; probeFailures:number; lastProbe:Date|null;
+    }>(`SELECT provider_id AS "providerId",platform,region,
+        count(*) FILTER (WHERE kind <> 'probe')::int AS started,
+        count(*) FILTER (WHERE transport='received' AND kind <> 'probe')::int AS received,
+        count(*) FILTER (WHERE transport='sent')::int AS sent,
+        count(*) FILTER (WHERE transport IN ('network','failed','invalid') AND kind <> 'probe')::int AS failed,
+        count(*) FILTER (WHERE transport='aborted')::int AS aborted,
+        count(*) FILTER (WHERE confirmation='saved')::int AS saved,
+        count(*) FILTER (WHERE confirmation='failed')::int AS unsaved,
+        count(*) FILTER (WHERE kind='probe')::int AS probes,
+        count(*) FILTER (WHERE kind='probe' AND transport='failed')::int AS "probeFailures",
+        max(observed_at) FILTER (WHERE kind='probe') AS "lastProbe"
+      FROM download_health WHERE observed_at >= $1 GROUP BY provider_id,platform,region
+      ORDER BY platform,region,provider_id`,[since]);
+    return rows.rows.map(row => ({...row,lastProbe:row.lastProbe?.toISOString() ?? null}));
+  }
+
   async listAttemptRouteSummaries(since: Date): Promise<AttemptRouteSummary[]> {
     const totals = await this.pool.query<QueryResultRow & {
       provider_id: string; platform: string; region: string; attempt_count: number;

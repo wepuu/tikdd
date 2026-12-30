@@ -2481,3 +2481,10 @@ Instagram's primary upstream still returns a business error. Two public Reels pa
 split-track proof. [ADR-0068](architecture/adr/0068-instagram-reel-artifacts.md) describes the
 closed artifact route, its resource limits and the remaining production acceptance gates.
 Media expansion and resource-controlled HD processing remain subsequent work.
+
+### P2 · Download monitoring and recovery
+
+See [ADR-0071](architecture/adr/0071-download-health.md). Validate a browser
+receipt, manual confirmation and deduplication, separate probe counts, Admin
+alerts and half-open recovery. Preserve operator denies and existing rollout
+limits. Never manufacture outages on production routes to test a circuit.

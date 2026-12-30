@@ -1,6 +1,6 @@
 "use client";
 
-import type { ApiError, Delivery, MediaFormat, Platform, ResolveTask, TaskError } from "@tikdd/contracts";
+import type { ApiError, Delivery, DownloadFeedback, MediaFormat, Platform, ResolveTask, TaskError } from "@tikdd/contracts";
 import { detectPlatform, listPlatformDefinitions } from "@tikdd/platform";
 import {
   CheckIcon,
@@ -33,6 +33,47 @@ import { isDeliveryExpired, publicFailureDescription, publicFailureIntent } from
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
 const deliveryBaseUrl = process.env.NEXT_PUBLIC_DELIVERY_BASE_URL ?? "http://localhost:4002";
+
+async function reportDownload(id: string, outcome: DownloadFeedback["outcome"]): Promise<boolean> {
+  try {
+    const response = await fetch(`${deliveryBaseUrl}/d/feedback`, {
+      method: "POST", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+      keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ id, outcome })
+    });
+    return response.status === 204;
+  } catch { return false; }
+}
+
+const feedbackText = {
+  en: ["File saved?", "Yes", "No", "Thanks for your feedback."],
+  "zh-CN": ["文件保存成功了吗？", "已保存", "未保存", "感谢反馈。"],
+  es: ["¿Se guardó el archivo?", "Sí", "No", "Gracias."],
+  fr: ["Fichier enregistré ?", "Oui", "Non", "Merci."],
+  de: ["Datei gespeichert?", "Ja", "Nein", "Danke."],
+  it: ["File salvato?", "Sì", "No", "Grazie."],
+  tr: ["Dosya kaydedildi mi?", "Evet", "Hayır", "Teşekkürler."],
+  pl: ["Zapisano plik?", "Tak", "Nie", "Dziękujemy."],
+  ja: ["保存できましたか？", "はい", "いいえ", "ありがとうございます。"]
+} as const;
+
+function SaveFeedback({id, locale}: {id: string; locale: keyof typeof feedbackText}) {
+  const [status, setStatus] = useState<"ready" | "sending" | "sent" | "expired">("ready");
+  const [question, yes, no, thanks] = feedbackText[locale];
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setStatus("expired"), 9 * 60_000);
+    return () => window.clearTimeout(timeout);
+  }, []);
+  async function submit(outcome: "saved" | "failed") {
+    setStatus("sending");
+    setStatus(await reportDownload(id, outcome) ? "sent" : "ready");
+  }
+  if (status === "expired") return null;
+  if (status === "sent") return <p>{thanks}</p>;
+  return <div className="save-feedback">{question}
+    <button type="button" disabled={status === "sending"} onClick={() => void submit("saved")}>{yes}</button>
+    <button type="button" disabled={status === "sending"} onClick={() => void submit("failed")}>{no}</button>
+  </div>;
+}
 const terminalStates = new Set<ResolveTask["status"]>(["succeeded", "failed", "expired"]);
 const qaUrl = "https://x.com/tikddqa/status/1234567890";
 
@@ -510,6 +551,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
           url: nextDelivery.url,
           filename: suggestedDownloadFilename(task, selectedFormat)
         });
+        void reportDownload(nextDelivery.id, "received");
         setFallbackFormatId(null);
         setHandoffStarted(true);
         const platform = analyticsPlatform(task.platform);
@@ -527,6 +569,8 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
           : code === "timeout"
             ? copy.clientDownloadTimeout
             : copy.clientDownloadError;
+        if (code !== "too_large") void reportDownload(nextDelivery.id,
+          ["missing_tracks", "empty", "invalid_response"].includes(code) ? "invalid" : "network");
         setDeliveryError(code === "missing_tracks" ? copy.missingTracks : message);
         setFallbackFormatId(code === "missing_tracks" ? null : formatId);
       } finally {
@@ -795,6 +839,8 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
                 {((delivery && !deliveryExpired) || handoffStarted) ? (
                   <div className="delivery-handoff" role="status">
                     <p>{copy.deliveryHandedOff}</p>
+                    {handoffStarted && delivery && !qaScenarioRef.current &&
+                      <SaveFeedback key={delivery.id} id={delivery.id} locale={analyticsLocale} />}
                   </div>
                 ) : null}
                 {isClientDownloading ? <p className="delivery-note" role="status">{copy.clientDownloading}</p> : null}

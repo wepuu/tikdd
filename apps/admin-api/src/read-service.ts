@@ -54,6 +54,7 @@ export interface AdminEditorialReadSource {
 }
 
 export interface AdminOperationalReadSource {
+  listDownloadHealth?(since: Date): Promise<NonNullable<AdminRouteList["downloadHealth"]>>;
   listAttemptRouteSummaries(since: Date): Promise<AttemptRouteSummary[]>;
   listCanaryHealth(since: Date): Promise<CanaryHealthSummary[]>;
 }
@@ -295,7 +296,10 @@ export class AdminReadService {
   async listRoutes(): Promise<AdminRouteList> {
     const now = this.now();
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
-    const [circuitResult, attemptResult, rolloutResult, guardResult, policyResult] = await Promise.all([
+    const [downloads, circuitResult, attemptResult, rolloutResult, guardResult, policyResult] = await Promise.all([
+      this.options.operations.listDownloadHealth
+        ? settled(this.options.operations.listDownloadHealth(since), this.options.readTimeoutMs)
+        : Promise.resolve({value:undefined,failed:false}),
       settled(this.options.circuits.listSnapshots(), this.options.readTimeoutMs),
       settled(this.options.operations.listAttemptRouteSummaries(since), this.options.readTimeoutMs),
       settled(this.options.rollout.loadSnapshot(), this.options.readTimeoutMs),
@@ -306,7 +310,7 @@ export class AdminReadService {
     ]);
     const degraded: AdminDegradedSource[] = [];
     if (circuitResult.failed || this.options.inventoryStale?.()) degraded.push("routing_health");
-    if (attemptResult.failed) degraded.push("operations");
+    if (attemptResult.failed || downloads.failed) degraded.push("operations");
     if (rolloutResult.failed) degraded.push("rollout");
     if (guardResult.failed) degraded.push("pilot_guard");
     if (policyResult.failed) degraded.push("editorial");
@@ -385,6 +389,7 @@ export class AdminReadService {
     }
 
     return AdminRouteListSchema.parse({
+      downloadHealth: downloads.value ?? undefined,
       schemaVersion: "1",
       generatedAt: now.toISOString(),
       degradedSources: uniqueSources(degraded),

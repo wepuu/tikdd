@@ -5,6 +5,8 @@ import { Readable } from "node:stream";
 import cors from "@fastify/cors";
 import {
   CreateDeliveryRequestSchema,
+  DownloadFeedbackSchema,
+  type DownloadFeedback,
   DeliveryClientProcessingResponseSchema,
   DeliverySchema,
   type Delivery
@@ -29,6 +31,9 @@ import type {
 import Fastify, { LogController, type FastifyInstance } from "fastify";
 
 export interface DeliveryRepository {
+  startDownload?(context: DeliveryEvidenceContext, taskId: string, kind: string): Promise<void>;
+  finishDownload?(id: string, result: "sent" | "failed" | "aborted"): Promise<void>;
+  reportDownload?(input: DownloadFeedback): Promise<void>;
   issueDeliveryTicket(input: {
     id: string;
     taskId: string;
@@ -93,6 +98,16 @@ export async function createDeliveryApp(
     } catch {
       return reply.code(503).send({ status: "not-ready", service: "delivery" });
     }
+  });
+
+  app.post("/d/feedback", { bodyLimit: 512 }, async (request, reply) => {
+    if (request.headers.origin !== options.webOrigin) return reply.code(403).send();
+    const parsed = DownloadFeedbackSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send();
+    if (!options.repository.reportDownload) return reply.code(503).send();
+    try { await options.repository.reportDownload(parsed.data); }
+    catch { return reply.code(503).send(); }
+    return reply.code(204).send();
   });
 
   app.post("/v1/deliveries", async (request, reply) => {
@@ -178,6 +193,18 @@ export async function createDeliveryApp(
     }
 
     const policy = getDeliveryHostPolicy(redeemed.candidate.hostPolicyId);
+    if (redeemed.evidence.observationClass === "public" && options.repository.startDownload) {
+      const kind = policy?.browserHandoff ?? "navigate";
+      const started = options.repository.startDownload(redeemed.evidence, redeemed.taskId, kind)
+        .catch(() => app.log.warn({ event: "download_observation_failed" }));
+      // A closed socket is not evidence of a provider outage.
+      reply.raw.once("close", () => {
+        const outcome = !reply.raw.writableFinished ? "aborted" : reply.statusCode >= 500 ? "failed"
+          : kind === "server-download" && reply.statusCode === 200 ? "sent" : null;
+        if (outcome) void started.then(() => options.repository.finishDownload?.(redeemed.evidence.ticketId, outcome))
+          .catch(() => app.log.warn({ event: "download_observation_failed" }));
+      });
+    }
     if (
       !policy ||
       policy.providerId !== redeemed.candidate.providerId ||

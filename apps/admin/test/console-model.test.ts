@@ -4,6 +4,20 @@ import { consoleSnapshot } from "./fixture";
 import { ADMIN_ROUTE_FIXTURES } from "@tikdd/admin-contracts/fixtures";
 
 describe("Admin console attention model", () => {
+  it("keeps unknown redirects neutral and alerts on repeated negative feedback", () => {
+    const snapshot = structuredClone(consoleSnapshot);
+    if (snapshot.routes.status !== "ready") throw new Error("missing fixture");
+    const row = {providerId:"tikcd",platform:"tiktok" as const,region:"nl",started:90,sent:0,received:0,
+      failed:0,aborted:0,saved:0,unsaved:0,probes:0,probeFailures:0,lastProbe:null};
+    snapshot.routes.data.downloadHealth = [row];
+    const find = () => deriveAlerts(snapshot).find(alert=>alert.id==="download:tiktok:nl:tikcd");
+    expect(find()).toBeUndefined();
+    row.unsaved=2;
+    expect(find()?.severity).toBe("critical");
+    row.unsaved=0;
+    row.probeFailures=row.probes=1;
+    expect(find()?.severity).toBe("warning");
+  });
   it("prioritizes exact open routes and stale dependencies", () => {
     const alerts = deriveAlerts(consoleSnapshot);
     expect(alerts[0]).toMatchObject({ severity: "critical", target: "routing" });

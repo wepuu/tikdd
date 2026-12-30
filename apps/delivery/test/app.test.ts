@@ -165,6 +165,25 @@ async function artifactApp(root: string, bytes: Buffer, expectedHash = createHas
 }
 
 describe("delivery application", () => {
+  it("accepts bounded same-origin feedback without exposing ticket state", async () => {
+    const repo = new MemoryDeliveryRepository(candidate(cipher(), defaultFixture));
+    let reports = 0;
+    const origin = "https://tikdd.test";
+    const app = await createDeliveryApp({
+      repository: Object.assign(repo,{reportDownload:async () => { reports++; }}),
+      cipher:cipher(),publicBaseUrl:"https://download.tikdd.test",webOrigin:origin,readyCheck:async()=>undefined
+    });
+    try {
+      const payload = { id: "dtk_"+"d".repeat(32), outcome: "saved" };
+      const post = (body: object, site=origin) => app.inject({method:"POST", url:"/d/feedback",payload:body,headers:{origin:site}});
+      expect((await post(payload,"https://evil.test")).statusCode).toBe(403);
+      expect((await post({...payload,token})).statusCode).toBe(400);
+      expect((await post({...payload,outcome:"sent"})).statusCode).toBe(400);
+      expect((await post({...payload,id:token})).statusCode).toBe(400);
+      expect((await post(payload)).statusCode).toBe(204);
+      expect(reports).toBe(1);
+    } finally { await app.close(); }
+  });
   it("serves a checksum-verified temporary artifact through one opaque ticket", async () => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-delivery-artifact-"));
     const app = await artifactApp(root, Buffer.from([1, 2, 3, 4]));

@@ -3,6 +3,7 @@ import {
   ProviderAttemptSchema,
   ResolveResultSchema,
   type Platform,
+  type DownloadFeedback,
   type ProviderAttempt,
   type ProviderFailureCode,
   type ResolveResult,
@@ -371,6 +372,36 @@ export function createDatabasePool(databaseUrl = process.env.DATABASE_URL): Pool
 export class TaskRepository {
   constructor(private readonly pool: Pool) {}
 
+  async startDownload(context: DeliveryEvidenceContext, taskId: string, kind: string): Promise<void> {
+    if (context.observationClass !== "public") return;
+    await this.pool.query(`INSERT INTO download_health(receipt,task_key,provider_id,platform,region,kind)
+      VALUES(sha256(convert_to($1,'UTF8')),sha256(convert_to($2,'UTF8')),$3,$4,$5,$6)
+      ON CONFLICT DO NOTHING`, [context.ticketId, taskId, context.providerId, context.platform, context.region, kind]);
+  }
+
+  async finishDownload(id: string, result: "sent" | "failed" | "aborted"): Promise<void> {
+    await this.pool.query(`UPDATE download_health SET transport=$2
+      WHERE receipt=sha256(convert_to($1,'UTF8')) AND transport IS NULL`, [id,result]);
+  }
+
+  async reportDownload({id,outcome}: DownloadFeedback): Promise<void> {
+    const manual = outcome === "saved" || outcome === "failed";
+    const column = manual ? "confirmation" : "transport";
+    await this.pool.query(`UPDATE download_health SET ${column}=$2
+      WHERE receipt=sha256(convert_to($1,'UTF8')) AND ${column} IS NULL
+      AND observed_at > now()-interval '10 minutes' AND kind <> 'probe'
+      AND ($3::boolean OR kind='cors-download')`, [id,outcome,manual]);
+  }
+
+  async recordRecoveryProbe(probe: ProviderHealthObservation): Promise<void> {
+    const p = ProviderHealthObservationSchema.parse(probe);
+    await this.pool.query(`INSERT INTO download_health(receipt,task_key,provider_id,platform,region,kind,
+      transport,failure_code,duration_ms,observed_at)
+      VALUES(sha256(convert_to($1,'UTF8')),sha256(convert_to($1,'UTF8')),$2,$3,$4,'probe',$5,$6,$7,$8)
+      ON CONFLICT DO NOTHING`, [p.taskId,p.providerId,p.platform,p.region,p.status==="succeeded"?"received":"failed",
+      p.failureCode,p.durationMs,p.finishedAt]);
+  }
+
   async create(task: NewResolveTask): Promise<ResolveTask> {
     const result = await this.pool.query<TaskRow>(
       `INSERT INTO resolve_tasks (id, status, platform, canonical_url, expires_at, observation_class)
@@ -597,11 +628,25 @@ export class TaskRepository {
       throw new Error("The provider health observation boundary is invalid.");
     }
     const result = await this.pool.query<ProviderHealthObservationRow>(
-      `SELECT DISTINCT ON (task_id, provider_id, platform, region)
-         task_id, provider_id, platform, region, status, failure_code, duration_ms, finished_at
-       FROM provider_attempts
-       WHERE finished_at >= $1
-       ORDER BY task_id, provider_id, platform, region, finished_at DESC, id DESC`,
+      `WITH recent AS (
+         SELECT DISTINCT ON (task_id, provider_id, platform, region)
+           task_id, provider_id, platform, region, status, failure_code, duration_ms, finished_at
+         FROM provider_attempts WHERE finished_at >= $1
+         ORDER BY task_id,provider_id,platform,region,finished_at DESC,id DESC
+       )
+       SELECT task_id,provider_id,platform,region,
+         CASE WHEN fault.at IS NOT NULL THEN 'failed' ELSE status END AS status,
+         CASE WHEN fault.at IS NOT NULL THEN 'provider_unavailable' ELSE failure_code END AS failure_code,
+         duration_ms,coalesce(fault.at,finished_at) AS finished_at
+       FROM recent a LEFT JOIN LATERAL (
+         SELECT max(h.observed_at) AS at FROM download_health h
+         WHERE h.task_key=sha256(convert_to(a.task_id,'UTF8')) AND h.provider_id=a.provider_id
+           AND h.platform=a.platform AND h.region=a.region AND h.transport='failed' AND h.kind <> 'probe'
+       ) fault ON true
+       UNION ALL
+       SELECT 'tsk_'||left(encode(receipt,'hex'),32),provider_id,platform,region,
+         CASE WHEN transport='received' THEN 'succeeded' ELSE 'failed' END,
+         failure_code,duration_ms,observed_at FROM download_health WHERE kind='probe' AND observed_at >= $1`,
       [since]
     );
     return result.rows.map((row) =>

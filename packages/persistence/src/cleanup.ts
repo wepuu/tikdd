@@ -84,13 +84,18 @@ const stageQueries: Record<CleanupStage, string> = {
     )
     SELECT count(*)::int AS affected FROM removed`,
   deliveryOutcomes: `
-    WITH selected AS (
+    WITH expired_health AS (
+      DELETE FROM download_health WHERE receipt IN (
+        SELECT receipt FROM download_health WHERE observed_at < NOW() - interval '48 hours'
+        ORDER BY observed_at LIMIT $1 FOR UPDATE SKIP LOCKED
+      ) RETURNING 1
+    ), selected AS (
       SELECT outcome_id FROM provider_delivery_outcomes WHERE expires_at<=NOW()
       ORDER BY expires_at,outcome_id LIMIT $1 FOR UPDATE SKIP LOCKED
     ), removed AS (
       DELETE FROM provider_delivery_outcomes target USING selected
       WHERE target.outcome_id=selected.outcome_id RETURNING target.outcome_id
-    ) SELECT count(*)::int AS affected FROM removed`,
+    ) SELECT (count(*) + (SELECT count(*) FROM expired_health))::int AS affected FROM removed`,
   deliveryCandidates: `
     WITH selected AS (
       SELECT id FROM delivery_candidates

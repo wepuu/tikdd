@@ -66,6 +66,7 @@
 - [ADR-0068: Isolated Instagram Reel artifacts](0068-instagram-reel-artifacts.md)
 - [ADR-0069: Browser saves for TikCD and MP4 track checks](0069-browser-mp4-saves.md)
 - [ADR-0070: Isolated X video artifacts](0070-x-video-artifacts.md)
+- [ADR-0071: Download outcomes and low-traffic probes](0071-download-health.md)
 
 Create a new sequential ADR when a decision changes an established boundary. Do not rewrite an
 accepted ADR to hide a later change; supersede it.

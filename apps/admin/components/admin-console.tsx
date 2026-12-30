@@ -119,7 +119,7 @@ function SummaryBand({ snapshot }: { snapshot: AdminConsoleSnapshot }) {
   return (
     <div className="summary-band">
       <article><span className="metric-icon"><Stack size={19} /></span><span><small>队列</small><strong>{formatCount(queue.queued)}</strong><em>{formatCount(queue.active)} 正在处理</em></span></article>
-      <article><span className="metric-icon"><DownloadSimple size={19} /></span><span><small>交付</small><strong>{formatRate(delivery.successRateBps)}</strong><em>{formatCount(delivery.handoffCount)} 次交接</em></span></article>
+      <article><span className="metric-icon"><DownloadSimple size={19} /></span><span><small>交付流程</small><strong>{formatRate(delivery.successRateBps)}</strong><em>{formatCount(delivery.handoffCount)} 次交接 · 保存率见下载</em></span></article>
       <article><span className="metric-icon"><ChartLineUp size={19} /></span><span><small>路线</small><strong>{routes.degraded} / {routes.total}</strong><em>{routes.activeDenies} 条限制</em></span></article>
       <article><span className="metric-icon"><BookOpenText size={19} /></span><span><small>发布准备</small><strong>{publishing.pendingDrafts}</strong><em>{publishing.localeGaps + publishing.seoBlockers} 个阻塞</em></span></article>
     </div>
@@ -297,6 +297,25 @@ export function AdminConsole({ initialSnapshot, buildId }: { initialSnapshot: Ad
           </div> : null}
 
           {workspace === "downloads" ? <div className="workspace-view" id="downloads">
+          <section className="beta-health-section" id="download-outcomes">
+            <SectionHeading eyebrow="DOWNLOADS / 24H" title="近 24 小时下载结果"
+              detail="保存率仅按用户主动反馈计算。浏览器收齐、服务器发完与保存反馈可能重叠。未观测到传输结果的跳转列为未知，探测不计入用户下载。" />
+            {snapshot.routes.status === "ready" && snapshot.routes.data.downloadHealth ?
+              snapshot.routes.data.downloadHealth.length ? <div className="panel download-report">
+                <table><thead><tr>{["平台与线路","兑换","浏览器收齐","服务器发完","传输失败","中断","未知","确认保存 / 反馈","保存率","探测失败 / 总数"].map(title =>
+                  <th key={title} scope="col">{title}</th>)}</tr></thead>
+                  <tbody>{snapshot.routes.data.downloadHealth.map(row => {
+                    const total = row.saved + row.unsaved;
+                    return <tr key={`${row.platform}/${row.providerId}/${row.region}`}>
+                      <th scope="row">{row.platform.toUpperCase()}<small>{row.providerId} · {row.region}</small></th>
+                      <td>{row.started}</td><td>{row.received}</td><td>{row.sent}</td><td>{row.failed}</td><td>{row.aborted}</td>
+                      <td>{row.started-row.sent-row.received-row.failed-row.aborted}</td>
+                      <td>{row.saved} / {total}</td><td>{total ? formatRate(Math.round(row.saved*10000/total)) : "—"}</td>
+                      <td title={row.lastProbe ?? undefined}>{row.probeFailures} / {row.probes}</td>
+                    </tr>;
+                  })}</tbody>
+                </table></div> : <p>近 24 小时暂无下载或探测记录。</p> : <p>下载统计暂时不可用。</p>}
+          </section>
           <section className="beta-health-section" id="beta-health">
             <SectionHeading eyebrow="DOWNLOAD FLOW / VERIFIED COUNTS" title="下载与流量" detail="按同一时间窗口区分用户任务、Provider 尝试、下载票据和浏览器交接；浏览器交接不等于文件已保存。" aside={<span className="read-only-label"><ShieldCheck size={15} />只读聚合</span>} />
             <BetaHealthDashboard view={snapshot.betaHealth} hours={betaHours} onHoursChange={(next) => { setBetaHours(next); void refresh(selectedSummary ?? undefined, managedPlatform, platform, next); }} />

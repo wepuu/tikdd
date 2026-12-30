@@ -159,6 +159,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /d/feedback:
+    post:
+      tags: [Deliveries]
+      operationId: reportDownloadOutcome
+      description: First report per category for a redeemed ticket within ten minutes. No media URL or download token.
+      servers:
+        - url: http://localhost:4002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, outcome]
+              properties:
+                id: { type: string, pattern: '^dtk_[a-f0-9]{32}$' }
+                outcome: { type: string, enum: [received, invalid, network, saved, failed] }
+      responses:
+        "204": { description: Report processed without disclosing ticket existence }
+        "400": { description: Invalid report }
+        "403": { description: Invalid origin }
+        "503": { description: Reporting unavailable }
   /d/{token}:
     get:
       tags: [Deliveries]

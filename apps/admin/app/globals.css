@@ -15,6 +15,11 @@
   --surface-solid: #fff;
   --display: "Plus Jakarta Sans Variable", "Noto Sans SC Variable", sans-serif;
 }
+.download-report { overflow-x:auto; }
+.download-report table { width:100%; border-collapse:collapse; white-space:nowrap; font-size:13px; font-variant-numeric:tabular-nums; }
+.download-report td, .download-report th { padding:12px; text-align:right; border-bottom:1px solid #8796a433; }
+.download-report th:first-child { text-align:left; }
+.download-report small { display:block; margin-top:4px; font-weight:400; }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 88px; }
