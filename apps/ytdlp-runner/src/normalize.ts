@@ -12,6 +12,7 @@ const SAFE_HEADERS = new Map([
 
 const THUMBNAIL_HOSTS: Readonly<Record<YtDlpRunnerPlatform, ReadonlySet<string>>> = {
   youtube: new Set(["i.ytimg.com", "img.youtube.com"]),
+  instagram: new Set<string>(),
   dailymotion: new Set(["s1.dmcdn.net", "s2.dmcdn.net"]),
   streamable: new Set(["cdn-cf-east.streamable.com", "cdn-cf-west.streamable.com"])
 };

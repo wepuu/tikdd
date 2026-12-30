@@ -19,6 +19,41 @@ const payload = { platform: "dailymotion", sourceId: "x123", title: "Example", a
     targetUrl: "https://vod-progressive.akamaized.net/example.mp4", headers: { Referer: "https://www.dailymotion.com/" } }] };
 
 describe("YtDlpIsolatedProvider", () => {
+  const reel = {...input, platform:"instagram" as const, sourceUrl:"https://www.instagram.com/reel/fixture/?utm_source=test",
+    canonicalUrl:"https://www.instagram.com/reel/fixture/"};
+  const reelFixture = {...streamablePayload, platform:"instagram", extractor:"Instagram", thumbnailUrl:null,
+    artifact:{...streamablePayload.artifact,quality:"1080p",width:1080,height:1920}};
+  it("gates a single Reel artifact and withholds upstream fields", async () => {
+    const fetchImpl = vi.fn(async (_url: unknown,init?:RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({platform:"instagram",url:reel.canonicalUrl,maximumHeight:1920,deadlineMs:35000});
+      return Response.json(reelFixture);
+    });
+    const provider = new YtDlpIsolatedProvider({enabled:true,hmacSecret:secret,approvedPlatforms:["instagram"],
+      deliveryVerifiedCapabilities:{instagram:"artifact"},fetchImpl});
+    const options = {production:true,region:"nl"};
+    await expect(new ProviderRouter([provider],options).resolve(reel)).rejects.toMatchObject({attempts:[]});
+    const {resolution,attempts} = await new ProviderRouter([provider],{...options,rolloutSource:new StaticRolloutSource(true)}).resolve(reel);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(attempts).toMatchObject([{providerId:"ytdlp-isolated",status:"succeeded",platform:"instagram"}]);
+    expect(resolution.candidates).toMatchObject([{hostPolicyId:"ytdlp-instagram-artifact-v1",mode:"temporary-object",
+      artifact:{filename:"TikDD-Instagram-sample-1080p.mp4"}}]);
+    expect(JSON.stringify(resolution.result)).not.toMatch(/yta_|utm_source|cdninstagram/);
+  });
+  it.each(["https://instagram.com.evil.test/reel/fixture/","https://instagram.com@evil.test/reel/fixture/",
+    "https://www.instagram.com/stories/fixture/","https://www.instagram.com/p/fixture/","http://instagram.com/reel/fixture/"])(
+    "refuses unreviewed Reel URL %s before any Runner request",async canonicalUrl => {
+      const fetchImpl=vi.fn();
+      const provider=new YtDlpIsolatedProvider({enabled:true,hmacSecret:secret,approvedPlatforms:["instagram"],
+        deliveryVerifiedCapabilities:{instagram:"artifact"},fetchImpl});
+      await expect(provider.resolve({...reel,canonicalUrl})).rejects.toMatchObject({failureCode:"unsupported_url",retryable:false,fallbackAllowed:false});
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+  it("rejects a Reel response from a generic extractor",async () => {
+    const provider=new YtDlpIsolatedProvider({enabled:true,hmacSecret:secret,approvedPlatforms:["instagram"],
+      deliveryVerifiedCapabilities:{instagram:"artifact"},fetchImpl:async()=>Response.json({...reelFixture,extractor:"Generic"})});
+    await expect(provider.resolve(reel)).rejects.toMatchObject({failureCode:"provider_schema_changed",retryable:false});
+  });
+
   it("stays routing-ineligible until a delivery capability is explicitly approved", () => {
     const provider = new YtDlpIsolatedProvider({ approvedPlatforms: ["dailymotion"] });
     expect(provider.manifest.platforms.find(({ platform }) => platform === "dailymotion")?.deliveryModes).toEqual([]);

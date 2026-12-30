@@ -5,6 +5,7 @@ import { normalizeYtDlpOutput } from "./normalize";
 const MAXIMUM_OUTPUT_BYTES = 2 * 1_024 * 1_024;
 const EXTRACTORS: Readonly<Record<YtDlpRunnerPlatform, string>> = {
   dailymotion: "Dailymotion,-generic",
+  instagram: "Instagram,-generic",
   youtube: "Youtube,YoutubeYtBe,-youtube:tab,-generic",
   streamable: "Streamable,-generic"
 };
@@ -110,7 +111,7 @@ export function runProcess(command: string, args: readonly string[], timeoutMs: 
 }
 
 export function buildYtDlpPlatformArgs(platform: YtDlpRunnerPlatform): string[] {
-  if (platform === "dailymotion" || platform === "streamable") return ["--no-plugin-dirs", "--use-extractors", EXTRACTORS[platform]];
+  if (platform !== "youtube") return ["--no-plugin-dirs", "--use-extractors", EXTRACTORS[platform]];
   const playerClient = process.env.YTDLP_YOUTUBE_PLAYER_CLIENT?.trim() || "mweb";
   const potProviderUrl = process.env.YTDLP_YOUTUBE_POT_PROVIDER_URL?.trim();
   const args = ["--use-extractors", EXTRACTORS[platform], "--extractor-args", `youtube:player-client=${playerClient}`];

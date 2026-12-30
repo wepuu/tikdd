@@ -6,6 +6,34 @@ import { describe, expect, it } from "vitest";
 import { ArtifactCapacityError, ArtifactValidationError, ARTIFACT_TTL_MS, MAXIMUM_ARTIFACT_BYTES, YtDlpArtifactStore } from "../src/artifact";
 
 describe("yt-dlp temporary artifact store", () => {
+  it.each(["complete","silent","wrong-extractor","oversized"])("validates a split-track Reel (%s)", async scenario => {
+    const root = await mkdtemp(join(tmpdir(), "tikdd-reel-"));
+    try {
+      const store = new YtDlpArtifactStore(root, async (command,args) => {
+        if (command === "ffprobe") return JSON.stringify({format:{format_name:"mp4"},
+          streams: scenario === "silent" ? [{codec_type:"video"}] : [{codec_type:"video"},{codec_type:"audio"}]});
+        expect(args).toContain("Instagram,-generic");
+        expect(args).toContain("--no-plugin-dirs");
+        expect(args[args.indexOf("--format")+1]).toBe("bv[ext=mp4][protocol=https][height<=1920][width<=1080]+ba[ext=m4a][protocol=https]");
+        expect(args[args.indexOf("--max-filesize")+1]).toBe("96000000");
+        for (const flag of ["--retries","--fragment-retries","--extractor-retries"]) expect(args[args.indexOf(flag)+1]).toBe("0");
+        const path = args[args.indexOf("--output")+1]!.replace("%(ext)s","mp4");
+        await writeFile(path, "fixture");
+        if (scenario === "oversized") await truncate(path,96_000_001);
+        return JSON.stringify({sourceId:"fixture",extractor:scenario === "wrong-extractor" ? "Generic" : "Instagram",
+          thumbnail:"https://evil.test/thumbnail.jpg",width:1080,height:1920});
+      });
+      const run = store.prepare({requestId:"reel-test",platform:"instagram",
+        url:"https://www.instagram.com/reel/fixture/",deadlineMs:35_000,maximumHeight:1920});
+      if (scenario === "complete") {
+        await expect(run).resolves.toMatchObject({thumbnailUrl:null,artifact:{height:1920,width:1080,quality:"1080p"}});
+      } else {
+        await expect(run).rejects.toBeInstanceOf(ArtifactValidationError);
+        expect(await readdir(root)).toEqual([]);
+      }
+    } finally { await rm(root,{recursive:true,force:true}); }
+  });
+
   it("prepares one bounded MP4 with an opaque id and removes it after TTL", async () => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-ytdlp-"));
     let current = 1_800_000_000_000;

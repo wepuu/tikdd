@@ -26,6 +26,21 @@ const makeProvider = (): ResolverProvider => ({
 
 describe("yt-dlp qualification", () => {
   const streamableSample = { id: "first", url: "https://streamable.com/fixture" };
+  it("qualifies only distinct Reels and stops after the first failure",async () => {
+    const first={id:"one",url:"https://www.instagram.com/reel/fixture/?utm_source=test"};
+    const next={id:"two",url:"https://www.instagram.com/reel/another/"};
+    for (const capability of ["relay","direct"]) expect(() =>
+      parseYtDlpQualificationPlan({capability,samples:[first]})).toThrow();
+    expect(()=>parseYtDlpQualificationPlan({capability:"artifact",samples:[first,{id:"two",url:"https://instagram.com/reel/fixture/"}]})).toThrow();
+    const plan=parseYtDlpQualificationPlan({capability:"artifact",samples:[first,next]});
+    expect(plan.samples[0]?.canonicalUrl).toBe("https://www.instagram.com/reel/fixture/");
+    const provider=makeProvider();
+    vi.mocked(provider.resolve).mockRejectedValue(new Error("fixture"));
+    const results=await runYtDlpQualification(plan,{apiUrl:"http://ytdlp-runner:9100/",hmacSecret:"s".repeat(32),
+      sleep:async()=>{},providerFactory:()=>provider});
+    expect(results).toMatchObject([{outcome:"failed"}]);
+    expect(provider.resolve).toHaveBeenCalledTimes(1);
+  });
 
   it.each(["direct", "relay"])("rejects %s for any plan containing Streamable", (capability) => {
     expect(() => parseYtDlpQualificationPlan({ capability, samples: [
