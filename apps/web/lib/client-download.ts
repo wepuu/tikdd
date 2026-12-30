@@ -1,3 +1,5 @@
+import { hasVideoAndAudio } from "./mp4-tracks";
+
 export const CLIENT_DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024;
 export const CLIENT_DOWNLOAD_TIMEOUT_MS = 120_000;
 
@@ -5,6 +7,7 @@ export type ClientDownloadFailureCode =
   | "network"
   | "timeout"
   | "invalid_response"
+  | "missing_tracks"
   | "too_large"
   | "empty";
 
@@ -18,6 +21,7 @@ export class ClientDownloadError extends Error {
 export interface ClientDownloadOptions {
   url: string;
   filename: string;
+  requireVideoAndAudio?: boolean;
   fetchImpl?: typeof fetch;
   maxBytes?: number;
   timeoutMs?: number;
@@ -80,6 +84,10 @@ export async function downloadCorsBlob(options: ClientDownloadOptions): Promise<
     if (total === 0) throw new ClientDownloadError("empty");
 
     const blob = new Blob(chunks, { type: "video/mp4" });
+    if (options.requireVideoAndAudio && !await hasVideoAndAudio(blob)) {
+      throw new ClientDownloadError("missing_tracks");
+    }
+    if (controller.signal.aborted) throw new ClientDownloadError("timeout");
     const objectUrl = URL.createObjectURL(blob);
     try {
       const anchor = document.createElement("a");

@@ -506,6 +506,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
       try {
         if (!task || !selectedFormat) return;
         await downloadCorsBlob({
+          requireVideoAndAudio: selectedFormat.hasVideo && selectedFormat.hasAudio,
           url: nextDelivery.url,
           filename: suggestedDownloadFilename(task, selectedFormat)
         });
@@ -526,8 +527,8 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
           : code === "timeout"
             ? copy.clientDownloadTimeout
             : copy.clientDownloadError;
-        setDeliveryError(message);
-        setFallbackFormatId(formatId);
+        setDeliveryError(code === "missing_tracks" ? copy.missingTracks : message);
+        setFallbackFormatId(code === "missing_tracks" ? null : formatId);
       } finally {
         setIsClientDownloading(false);
       }

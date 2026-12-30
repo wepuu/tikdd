@@ -312,7 +312,8 @@ export const TIKCD_TIKTOK_MEDIA_HOST_POLICY = DeliveryHostPolicySchema.parse({
   providerId: "tikcd",
   modes: ["redirect"],
   hosts: [],
-  hostSuffixes: ["tiktokcdn-us.com"]
+  hostSuffixes: ["tiktokcdn-us.com"],
+  browserHandoff: "cors-download"
 });
 
 export const FDOWN_ISURU_FACEBOOK_MEDIA_HOST_POLICY_V1 = DeliveryHostPolicySchema.parse({

@@ -658,6 +658,7 @@ describe("reviewed delivery network policy", () => {
   });
 
   it("allows only reviewed TikCD TikTok CDN subdomains", () => {
+    expect(getDeliveryHostPolicy("tikcd-tiktok-media-v1")?.browserHandoff).toBe("cors-download");
     expect(assertDeliveryTargetPolicy({
       providerId: "tikcd",
       mode: "redirect",

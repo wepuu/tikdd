@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { CLIENT_DOWNLOAD_MAX_BYTES, downloadCorsBlob } from "../lib/client-download";
+import { hasVideoAndAudio } from "../lib/mp4-tracks";
+
+function box(type: string, ...parts: Blob[]): Blob {
+  const body = new Blob([type, ...parts]);
+  const length = new DataView(new ArrayBuffer(4));
+  length.setUint32(0, body.size + 4);
+  return new Blob([length, body]);
+}
+
+function track(type: string): Blob {
+  return box("trak", box("mdia", box("hdlr", new Blob([new Uint8Array(8), type]))));
+}
 
 function response(body: Uint8Array, headers: Record<string, string> = {}): Response {
   return new Response(new Blob([body as unknown as BlobPart]), {
@@ -9,6 +21,21 @@ function response(body: Uint8Array, headers: Record<string, string> = {}): Respo
 }
 
 describe("client-side media download", () => {
+  it("checks nested track handlers without accepting audio markers in media data", async () => {
+    const data = box("mdat", track("soun"));
+    const silent = new Blob([data, box("moov", track("vide"))]);
+    expect(await hasVideoAndAudio(new Blob([data, box("moov", track("vide"), track("soun"))]))).toBe(true);
+    expect(await hasVideoAndAudio(silent)).toBe(false);
+    expect(await hasVideoAndAudio(silent.slice(0, -1))).toBe(false);
+    expect(await hasVideoAndAudio(new Blob([new Uint8Array([0, 0, 0, 1]), "moov"]))).toBe(false);
+    await expect(downloadCorsBlob({
+      url: "https://download.example.test/d/video",
+      filename: "combined.mp4",
+      requireVideoAndAudio: true,
+      fetchImpl: async () => new Response(silent, { headers: { "content-type": "video/mp4" } })
+    })).rejects.toMatchObject({ code: "missing_tracks" });
+  });
+
   it("fetches with omitted credentials and saves a blob using the requested name", async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(init).toMatchObject({ credentials: "omit", redirect: "follow", referrerPolicy: "no-referrer" });
