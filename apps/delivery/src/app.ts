@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { open, lstat, realpath } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { flushAfterValidation } from "./validated-stream";
 import { Readable } from "node:stream";
 import cors from "@fastify/cors";
 import {
@@ -283,7 +284,7 @@ export async function createDeliveryApp(
             throw error;
           } finally { await artifactHandle.close().catch(() => undefined); }
         }
-        return reply.send(Readable.from(artifactBody()));
+        return reply.send(Readable.from(flushAfterValidation(artifactBody())));
       } catch {
         await handle?.close().catch(() => undefined);
         await options.repository.recordDeliveryRedemptionOutcome({ context: redeemed.evidence, result: "internal_error",
@@ -409,7 +410,7 @@ export async function createDeliveryApp(
         reply.header("Content-Type", mimeType);
         reply.header("Content-Disposition", `attachment; filename="TikDD-${safeFormat}.mp4"`);
         if (Number.isFinite(contentLength)) reply.header("Content-Length", String(contentLength));
-        return reply.send(Readable.from(boundedBody()));
+        return reply.send(Readable.from(flushAfterValidation(boundedBody())));
       } catch {
         clearTimeout(timer);
         controller.abort();
