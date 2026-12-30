@@ -4,6 +4,7 @@ import { mkdir, readdir, rename, rm, stat, statfs, utimes } from "node:fs/promis
 import { join } from "node:path";
 import {
   YtDlpArtifactResponseSchema,
+  INSTAGRAM_ARTIFACT_BYTES,
   type YtDlpArtifactRequest,
   type YtDlpArtifactResponse
 } from "@tikdd/contracts";
@@ -46,7 +47,7 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function validateStreamableProbe(output: string): void {
+function validateMediaProbe(output: string): void {
   let probe: { streams?: unknown; format?: { format_name?: unknown } } | null;
   try {
     probe = JSON.parse(output);
@@ -112,29 +113,38 @@ export class YtDlpArtifactStore {
       await this.assertCapacity();
       await mkdir(work, { mode: 0o700 });
       const outputTemplate = join(work, "media.%(ext)s");
-      const format = `bv*[height<=${input.maximumHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${input.maximumHeight}][ext=mp4]/bv*[height<=${input.maximumHeight}]+ba/b[height<=${input.maximumHeight}]`;
+      const reel = input.platform === "instagram";
+      const maximumBytes = reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
+      const format = reel
+        ? `bv[ext=mp4][protocol=https][height<=${input.maximumHeight}][width<=1080]+ba[ext=m4a][protocol=https]`
+        : `bv*[height<=${input.maximumHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${input.maximumHeight}][ext=mp4]/bv*[height<=${input.maximumHeight}]+ba/b[height<=${input.maximumHeight}]`;
       const printed = "after_move:{\"sourceId\":%(id)j,\"title\":%(title)j,\"author\":%(uploader)j,\"durationSeconds\":%(duration)j,\"extractor\":%(extractor_key)j,\"thumbnail\":%(thumbnail)j,\"width\":%(width)j,\"height\":%(height)j}";
       const stdout = await this.run(this.command, [
         "--ignore-config", "--no-config-locations", "--no-playlist", "--no-cache-dir",
         "--quiet", "--no-warnings", "--no-simulate", "--socket-timeout", "10", "--js-runtimes", "node",
         ...buildYtDlpPlatformArgs(input.platform),
-        ...(input.platform === "streamable" ? [
-          "--output-na-placeholder", "null", "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
+        "--output-na-placeholder", "null",
+        ...(input.platform === "streamable" || reel ? [
+          "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
         ] : []),
-        "--max-filesize", String(MAXIMUM_ARTIFACT_BYTES), "--format", format,
+        "--max-filesize", String(maximumBytes), "--format", format,
         "--merge-output-format", "mp4", "--remux-video", "mp4", "--output", outputTemplate,
         "--print", printed, "--", input.url
       ], input.deadlineMs, input.signal);
       const metadata = JSON.parse(stdout.trim().split(/\r?\n/).at(-1) ?? "{}") as ArtifactMetadata;
       const preparedPath = join(work, "media.mp4");
       const details = await stat(preparedPath);
-      if (!details.isFile() || details.size <= 0 || details.size > MAXIMUM_ARTIFACT_BYTES) {
+      if (!details.isFile() || details.size <= 0 || details.size > maximumBytes) {
         throw new ArtifactValidationError("The prepared artifact size is invalid.");
       }
-      if (input.platform === "streamable") {
+      if (reel && (metadata.extractor !== "Instagram" || !safeNumber(metadata.height) ||
+          Number(metadata.height) > input.maximumHeight || !safeNumber(metadata.width) || Number(metadata.width) > 1080)) {
+        throw new ArtifactValidationError("The Reel extractor or dimensions are invalid.");
+      }
+      if (input.platform === "streamable" || input.platform === "youtube" || reel) {
         const remaining = deadline - this.now();
         if (remaining <= 0) throw new Error("Artifact preparation timed out.");
-        validateStreamableProbe(await this.run("ffprobe", [
+        validateMediaProbe(await this.run("ffprobe", [
           "-v", "error", "-protocol_whitelist", "file",
           "-show_entries", "stream=codec_type:stream_disposition=attached_pic:format=format_name",
           "-of", "json", preparedPath
@@ -155,7 +165,8 @@ export class YtDlpArtifactStore {
         extractor: safeText(metadata.extractor, input.platform, 100),
         artifact: {
           id, container: "mp4", mimeType: "video/mp4",
-          quality: height ? `${Math.min(height, input.maximumHeight)}p` : `up-to-${input.maximumHeight}p`,
+          quality: reel ? `${Math.min(width!,height!)}p` :
+            height ? `${Math.min(height, input.maximumHeight)}p` : `up-to-${input.maximumHeight}p`,
           width: width && Number.isInteger(width) ? width : null,
           height: height && Number.isInteger(height) ? Math.min(height, input.maximumHeight) : null,
           sizeBytes: details.size,

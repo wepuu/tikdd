@@ -1,5 +1,6 @@
 import {
   loadResolveQueueName,
+  workerManifestKey, WorkerManifestsSchema, WORKER_MANIFEST_TTL_MS,
   RegionIdSchema,
   ResolveJobDataSchema,
   type ResolveJobData
@@ -424,7 +425,28 @@ worker.on("error", (error) => {
   process.stderr.write(`Worker error: ${error.message}\n`);
 });
 
+let publishingManifests = false;
+async function publishManifests() {
+  if (publishingManifests || redis.status !== "ready") return;
+  publishingManifests = true;
+  try {
+    const snapshot = WorkerManifestsSchema.parse({
+      deployment: deploymentId, region: workerRegion, observedAt: Date.now(),
+      manifests: providers.filter(item=>item.manifest.enabled).map(item=>item.manifest)
+    });
+    await redis.set(workerManifestKey(deploymentId,workerRegion),JSON.stringify(snapshot),"PX",WORKER_MANIFEST_TTL_MS);
+  } catch {
+    process.stderr.write("Worker capability publication failed.\n");
+  } finally {
+    publishingManifests = false;
+  }
+}
+const manifestTimer = production && !internalWindowEndsAt
+  ? setInterval(() => void publishManifests(), WORKER_MANIFEST_TTL_MS / 3).unref() : null;
+if (manifestTimer) void publishManifests();
+
 const close = async (signal: string) => {
+  if (manifestTimer) clearInterval(manifestTimer);
   process.stdout.write(`Worker received ${signal}; shutting down.\n`);
   healthRefreshLoop?.stop();
   rolloutRuntime.stop();

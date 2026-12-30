@@ -1,6 +1,7 @@
 import type { PublishedContentSnapshot } from "@tikdd/admin-contracts";
 import type { SiteCopy } from "./copy";
 import { localizedPath } from "./published-content";
+import { canIndexPage } from "./content-presentation";
 
 type PublishedPage = PublishedContentSnapshot["pages"][number];
 type StructuredDataNode = Record<string, unknown>;
@@ -48,13 +49,8 @@ function howToSteps(page: PublishedPage, copy: SiteCopy) {
   return [];
 }
 
-/**
- * Web does not have a second eligibility authority. Publication marks an indexable platform page
- * as sitemap-visible only after the existing catalog/provider/locale gate has passed. The extra
- * check keeps experimental/noindex platform pages free of structured data during review.
- */
 export function isStructuredDataEligible(page: PublishedPage): boolean {
-  return page.seo.indexable && (page.pageType !== "platform" || page.seo.includeInSitemap);
+  return canIndexPage(page) && (page.pageType !== "platform" || page.seo.includeInSitemap);
 }
 
 export function buildStructuredData(input: StructuredDataInput): StructuredDataDocument | null {

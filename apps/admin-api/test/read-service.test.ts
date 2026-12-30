@@ -10,6 +10,9 @@ import type { CircuitSnapshot } from "@tikdd/routing-health";
 import { assertAdminSafeValue } from "@tikdd/admin-contracts";
 import { describe, expect, it } from "vitest";
 import { AdminReadService, type AdminReadServiceOptions } from "../src/read-service";
+import { workerInventory } from "../src/worker-manifests";
+import { WorkerManifestsSchema, WORKER_MANIFEST_TTL_MS } from "@tikdd/contracts";
+import { CobaltProvider, NineXBuddyProvider, LocoLoaderProvider, YtDlpIsolatedProvider } from "@tikdd/providers";
 
 const now = new Date("2026-08-11T12:00:00.000Z");
 const manifest: ProviderManifest = {
@@ -131,6 +134,31 @@ function options(overrides: Partial<AdminReadServiceOptions> = {}): AdminReadSer
 }
 
 describe("Admin read composition", () => {
+  it("uses validated live capabilities without credentials, retaining disabled catalog entries", async () => {
+    const active = [
+      new CobaltProvider({enabled:true}),new NineXBuddyProvider({enabled:true}),new LocoLoaderProvider({enabled:true}),
+      new YtDlpIsolatedProvider({enabled:true,approvedPlatforms:["streamable"],deliveryVerifiedCapabilities:{streamable:"artifact"}})
+    ].map(provider=>({...provider.manifest,apiKey:"fixture-key"}));
+    const raw = JSON.stringify(WorkerManifestsSchema.parse({deployment:"tikdd",region:"nl",observedAt:+now,manifests:active}));
+    expect(raw).not.toContain("fixture-key");
+    const {manifests} = workerInventory(raw,"tikdd","nl",[manifest],+now);
+    const view = await new AdminReadService(options({manifests})).listProviders();
+    expect(view.providers).toHaveLength(5);
+    expect(view.providers.find(item=>item.id===manifest.id)?.enabled).toBe(false);
+    const runner = view.providers.find(item=>item.id==="ytdlp-isolated");
+    expect(runner?.timeoutMs).toBe(180_000);
+    expect(runner?.capabilities.find(item=>item.platform==="streamable")?.productionEligible).toBe(true);
+    for (const item of [
+      workerInventory(raw,"tikdd","nl",[manifest],+now+WORKER_MANIFEST_TTL_MS),
+      workerInventory(raw,"other","nl",[manifest],+now),
+      workerInventory(raw,"tikdd","global",[manifest],+now),
+      workerInventory("invalid","tikdd","nl",[manifest],+now)
+    ]) {
+      expect(item.expiresAt).toBe(0);
+      expect(item.manifests.every(entry=>!entry.enabled)).toBe(true);
+    }
+  });
+
   it("builds a healthy exact route and sanitized overview from bounded sources", async () => {
     const service = new AdminReadService(options());
     const routes = await service.listRoutes();

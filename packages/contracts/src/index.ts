@@ -121,6 +121,20 @@ export const ProviderManifestSchema = z
   });
 export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
 
+// Single public Worker per deployment/region. This is an observation, never a rollout grant.
+export const WORKER_MANIFEST_TTL_MS = 60_000;
+export const workerManifestKey = (deployment: string, region: string) =>
+  `tikdd:worker-manifests:v1:${deployment}:${region}`;
+export const WorkerManifestsSchema = z.object({
+  deployment: z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  region: RegionIdSchema,
+  observedAt: z.number().int().positive(),
+  manifests: z.array(ProviderManifestSchema).max(64)
+}).refine(value =>
+  new Set(value.manifests.map(item=>item.id)).size === value.manifests.length &&
+  value.manifests.every(item=>item.enabled && item.kind !== "mock")
+);
+
 export const ProviderFailureCodeSchema = z.enum([
   "invalid_url",
   "unsupported_url",
@@ -282,7 +296,7 @@ export const DeliverySchema = z.object({
 });
 export type Delivery = z.infer<typeof DeliverySchema>;
 
-export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable"]);
+export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable", "instagram"]);
 export type YtDlpRunnerPlatform = z.infer<typeof YtDlpRunnerPlatformSchema>;
 const YtDlpExtractionPlatformSchema = YtDlpRunnerPlatformSchema.extract(["dailymotion", "youtube"]);
 export type YtDlpDeliveryCapability = "direct" | "relay" | "artifact";
@@ -369,13 +383,20 @@ export const YtDlpRunnerResponseSchema = z.strictObject({
 export type YtDlpRunnerResponse = z.infer<typeof YtDlpRunnerResponseSchema>;
 
 export const YtDlpArtifactIdSchema = z.string().regex(/^yta_[a-f0-9]{32}$/);
+export const INSTAGRAM_ARTIFACT_BYTES = 96_000_000;
+export function instagramReelUrl(value: string): string | null {
+  const match = /^https:\/\/(?:www\.)?instagram\.com\/reel\/([A-Za-z0-9_-]{5,32})\/?(?:[?#][^\s]*)?$/.exec(value);
+  return match ? `https://www.instagram.com/reel/${match[1]}/` : null;
+}
 export const YtDlpArtifactRequestSchema = z.strictObject({
   requestId: z.string().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/),
   platform: YtDlpRunnerPlatformSchema,
   url: z.string().url().max(2_048),
   deadlineMs: z.number().int().min(30_000).max(180_000).default(175_000),
-  maximumHeight: z.number().int().min(144).max(720).default(720)
-});
+  maximumHeight: z.number().int().min(144).max(1920).default(720)
+}).refine(input => input.platform === "instagram"
+  ? instagramReelUrl(input.url) === input.url && input.deadlineMs <= 35_000
+  : input.maximumHeight <= 720);
 export type YtDlpArtifactRequest = z.infer<typeof YtDlpArtifactRequestSchema>;
 
 export const YtDlpArtifactResponseSchema = z.strictObject({
@@ -393,12 +414,15 @@ export const YtDlpArtifactResponseSchema = z.strictObject({
     mimeType: z.literal("video/mp4"),
     quality: z.string().min(1).max(80),
     width: z.number().int().positive().nullable(),
-    height: z.number().int().positive().max(720).nullable(),
+    height: z.number().int().positive().max(1920).nullable(),
     sizeBytes: z.number().int().positive().max(300 * 1_024 * 1_024),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     expiresAt: z.string().datetime({ offset: true })
   })
-});
+}).refine(({platform, extractor, thumbnailUrl, artifact}) => platform === "instagram"
+  ? extractor === "Instagram" && thumbnailUrl === null && artifact.sizeBytes <= INSTAGRAM_ARTIFACT_BYTES &&
+    artifact.width !== null && artifact.width <= 1080 && artifact.height !== null
+  : (artifact.height ?? 0) <= 720);
 export type YtDlpArtifactResponse = z.infer<typeof YtDlpArtifactResponseSchema>;
 
 export const ClientProcessingOperationSchema = z.enum([

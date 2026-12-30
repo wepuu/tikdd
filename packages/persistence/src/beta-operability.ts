@@ -220,7 +220,8 @@ export function aggregateBetaHealth(
   platforms: readonly BetaPlatform[] = BETA_PLATFORMS,
   generatedAt = new Date().toISOString()
 ): BetaHealthReport {
-  const selected = [...new Set(platforms)].filter((platform): platform is BetaPlatform => PlatformIdSchema.safeParse(platform).success).slice(0, 32);
+  const selected = [...new Set(platforms)].filter((platform): platform is BetaPlatform => PlatformIdSchema.safeParse(platform).success);
+  if (selected.length > 64) throw new Error("Beta health platform limit exceeded.");
   const scopedRows: BetaReportRows = {
     taskStatuses: rows.taskStatuses.filter((row) => selected.includes(row.platform as BetaPlatform)),
     taskFailures: rows.taskFailures.filter((row) => selected.includes(row.platform as BetaPlatform)),

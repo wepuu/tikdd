@@ -192,7 +192,7 @@ export {
   type NoAdsThumbnailStatus,
   type NoAdsContentType
 } from "./adapters/noadsdl";
-export { isYtDlpDeliveryCapability, type YtDlpDeliveryCapability } from "@tikdd/contracts";
+export { instagramReelUrl, isYtDlpDeliveryCapability, type YtDlpDeliveryCapability } from "@tikdd/contracts";
 export { YtDlpIsolatedProvider, type YtDlpIsolatedProviderOptions } from "./adapters/ytdlp-isolated";
 export {
   NineXBuddyProvider,

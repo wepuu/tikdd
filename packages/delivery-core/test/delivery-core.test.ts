@@ -209,6 +209,12 @@ describe("reviewed delivery network policy", () => {
       artifact: { rootId: "ytdlp-artifacts-v1", maximumBytes: 300 * 1_024 * 1_024, allowedMimeTypes: ["video/mp4"] }
     });
     expect(getDeliveryHostPolicy("ytdlp-streamable-direct-v1")).toBeNull();
+    expect(getDeliveryHostPolicy("ytdlp-instagram-artifact-v1")).toMatchObject({
+      modes:["temporary-object"],hosts:[],hostSuffixes:[],browserHandoff:"server-download",
+      artifact:{maximumBytes:96_000_000,allowedMimeTypes:["video/mp4"]}
+    });
+    expect(getDeliveryHostPolicy("ytdlp-instagram-direct-v1")).toBeNull();
+    expect(getDeliveryHostPolicy("ytdlp-instagram-relay-v1")).toBeNull();
     expect(getDeliveryHostPolicy("ytdlp-streamable-relay-v1")).toBeNull();
     expect(getDeliveryHostPolicy("ytdlp-dailymotion-relay-v1")?.relay?.maximumBytes).toBe(300 * 1_024 * 1_024);
   });

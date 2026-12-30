@@ -13,6 +13,13 @@ const window = {
 };
 
 describe("beta operability aggregation", () => {
+  it("does not drop platforms beyond the previous 32-entry cutoff", () => {
+    const platforms = Array.from({length:45},(_,index)=>`example-${index}`);
+    const report = aggregateBetaHealth({taskStatuses:[],taskFailures:[],attempts:[],deliveries:[]},window,platforms);
+    expect(report.platforms).toEqual(platforms);
+    expect(report.byPlatform).toHaveProperty("example-44");
+  });
+
   it("groups the effective task status in a CTE so PostgreSQL accepts cleanup precedence", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const repository = new BetaOperabilityRepository({ query } as never);

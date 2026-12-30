@@ -3,6 +3,7 @@ import { type Pool, type PoolClient, type QueryResultRow } from "pg";
 export const cleanupStages = [
   "deliveryTickets",
   "deliveryOutcomes",
+  "resolutionObservations",
   "deliveryCandidates",
   "canaryMeasurements",
   "dailyEvidence",
@@ -29,6 +30,7 @@ export interface CleanupPolicy {
 interface CountRow extends QueryResultRow {
   delivery_tickets: string;
   delivery_outcomes: string;
+  resolution_observations: string;
   delivery_candidates: string;
   canary_measurements: string;
   daily_evidence: string;
@@ -70,6 +72,15 @@ const stageQueries: Record<CleanupStage, string> = {
       USING selected
       WHERE target.id = selected.id
       RETURNING target.id
+    )
+    SELECT count(*)::int AS affected FROM removed`,
+  resolutionObservations: `
+    WITH selected AS (
+      SELECT observation_id FROM provider_resolution_observations WHERE expires_at<=NOW()
+      ORDER BY expires_at,observation_id LIMIT $1 FOR UPDATE SKIP LOCKED
+    ), removed AS (
+      DELETE FROM provider_resolution_observations target USING selected
+      WHERE target.observation_id=selected.observation_id RETURNING 1
     )
     SELECT count(*)::int AS affected FROM removed`,
   deliveryOutcomes: `
@@ -253,6 +264,7 @@ export function emptyCleanupCounts(): CleanupCounts {
   return {
     deliveryTickets: 0,
     deliveryOutcomes: 0,
+    resolutionObservations: 0,
     deliveryCandidates: 0,
     canaryMeasurements: 0,
     dailyEvidence: 0,
@@ -281,6 +293,7 @@ export class CleanupRepository {
         `SELECT
           (SELECT count(*) FROM delivery_tickets WHERE expires_at <= NOW())::text
             AS delivery_tickets,
+          (SELECT count(*) FROM provider_resolution_observations WHERE expires_at<=NOW())::text AS resolution_observations,
           (SELECT count(*) FROM provider_delivery_outcomes WHERE expires_at<=NOW())::text
             AS delivery_outcomes,
           (SELECT count(*) FROM delivery_candidates WHERE expires_at <= NOW())::text
@@ -309,6 +322,7 @@ export class CleanupRepository {
       return {
         deliveryTickets: Number(row.delivery_tickets),
         deliveryOutcomes: Number(row.delivery_outcomes),
+        resolutionObservations: Number(row.resolution_observations),
         deliveryCandidates: Number(row.delivery_candidates),
         canaryMeasurements: Number(row.canary_measurements),
         dailyEvidence: Number(row.daily_evidence),

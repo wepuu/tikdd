@@ -13,6 +13,31 @@ function response(body: string, status = 200, contentType = "application/json"):
 }
 
 describe("SaveFromIns diagnostics", () => {
+  it.each([
+    [429, "Try later", "provider_rate_limited", true],
+    ["error", "Service unavailable", "provider_unavailable", true],
+    ["error", "Unable to generate download", "provider_unavailable", true],
+    ["error", "Post unavailable", "content_not_found", false],
+    ["error", "Private video", "content_private", false]
+  ] as const)("classifies HTTP 200 business errors %s %s", async (status_code,message,failureCode,fallbackAllowed) => {
+    const events: unknown[] = [];
+    const provider = new SaveFromInsProvider({
+      enabled:true, requestAuth:"fixtureauth123",diagnosticSink:event=>events.push(event),
+      fetchImpl:async()=>response(JSON.stringify({success:false,status_code,message}))
+    });
+    await expect(provider.resolve(input)).rejects.toMatchObject({failureCode,fallbackAllowed});
+    expect(events).toMatchObject([{httpStatus:200,providerOutcome:"failure",failureCode}]);
+    expect(JSON.stringify(events)).not.toContain(message);
+  });
+
+  it("recognizes a bare numeric rate limit even without the success flag", async () => {
+    const provider = new SaveFromInsProvider({
+      enabled: true, requestAuth: "fixtureauth123",
+      fetchImpl: async () => response(JSON.stringify({status_code: 429}))
+    });
+    await expect(provider.resolve(input)).rejects.toMatchObject({failureCode: "provider_rate_limited"});
+  });
+
   it("emits a bounded success summary with resource counts", async () => {
     const events: unknown[] = [];
     const provider = new SaveFromInsProvider({

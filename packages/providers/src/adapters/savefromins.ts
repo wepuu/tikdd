@@ -126,7 +126,7 @@ function hasExplicitFailureMarker(envelope: z.infer<typeof ResponseEnvelopeSchem
   const status = normalizedMarker(envelope.status);
   const statusCode = normalizedMarker(envelope.status_code);
   return envelope.success === false || ["0", "error", "failed", "fail"].includes(status) ||
-    ["0", "error", "failed", "fail"].includes(statusCode);
+    ["0", "error", "failed", "fail", "429"].includes(statusCode);
 }
 
 function hasSuccessMarker(envelope: z.infer<typeof ResponseEnvelopeSchema>): boolean {
@@ -149,12 +149,19 @@ function extractResources(data: z.infer<typeof ResponseDataSchema>): {
   // some Reels. The public site always prefers download_url when it exists;
   // keep that same direct-first boundary and do not let incomplete popup
   // siblings poison an otherwise valid direct MP4.
-  const path: SaveFromInsResourcePath = direct.length > 0
+  // A non-empty preview or popup list can mask a usable nested video.
+  // Never switch lists on a host-policy failure. Delivery still checks each URL.
+  const useDirect = direct.length > 0 && (nested.length === 0 || direct.some(resource => {
+    const parsed = ResourceSchema.safeParse(resource);
+    return parsed.success && parsed.data.type.toLowerCase() === "video" &&
+      parsed.data.format.toLowerCase() === "mp4" && parsed.data.download_mode.toLowerCase() === "direct";
+  }));
+  const path: SaveFromInsResourcePath = useDirect
     ? "data.resources"
     : nested.length > 0
       ? "data.media[].resources"
       : "none";
-  const resources = direct.length > 0 ? direct : nested;
+  const resources = useDirect ? direct : nested;
   if (resources.length > MAXIMUM_RESOURCE_COUNT) {
     throw new ProviderError(
       "SaveFromIns returned too many media resources.",
@@ -179,13 +186,13 @@ function mapProviderFailure(code: string, message: string): never {
   if (/private|permission|not accessible/i.test(detail)) {
     throw new ProviderError("The Instagram post is private.", "content_private", false, false);
   }
-  if (/deleted|not.?found|removed|unavailable/i.test(detail)) {
+  if (/deleted|not.?found|removed|(?:post|video|reel|content|media)\s+(?:is\s+)?unavailable/i.test(detail)) {
     throw new ProviderError("The Instagram post is unavailable.", "content_not_found", false, false);
   }
   if (/country|region|geo/i.test(detail)) {
     throw new ProviderError("The Instagram post is region restricted.", "geo_restricted", false, false);
   }
-  if (/rate|limit|too many/i.test(detail)) {
+  if (/rate[\s_-]*limit|limit(?:ed)?\b|too many|\b429\b/i.test(detail)) {
     throw new ProviderError("SaveFromIns rate limited the request.", "provider_rate_limited", true, true);
   }
   if (/captcha|challenge|blocked/i.test(detail)) {
@@ -329,7 +336,7 @@ export class SaveFromInsProvider implements ResolverProvider {
         );
       }
 
-      const statusCode = boundedText(envelope.status_code, 120);
+      const statusCode = normalizedMarker(envelope.status_code).slice(0, 120);
       const message = boundedText(envelope.message, 500) || boundedText(envelope.msg, 500) ||
         boundedText(envelope.error, 500);
       if (hasExplicitFailureMarker(envelope)) {

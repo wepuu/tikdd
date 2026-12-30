@@ -113,11 +113,11 @@ export const AdminBetaHealthSchema = z.strictObject({
     to: AdminTimestampSchema,
     hours: z.number().int().min(1).max(168)
   }),
-  platforms: z.array(BetaPlatformSchema).min(1).max(32),
+  platforms: z.array(BetaPlatformSchema).min(1).max(64),
   latestEventAt: AdminTimestampSchema.nullable(),
   totals: AdminBetaBucketSchema,
   byPlatform: z.record(BetaPlatformSchema, AdminBetaBucketSchema).superRefine((value, context) => {
-    if (Object.keys(value).length > 32) context.addIssue({ code: "custom", message: "Too many platform aggregates." });
+    if (Object.keys(value).length > 64) context.addIssue({ code: "custom", message: "Too many platform aggregates." });
   })
 });
 
@@ -193,7 +193,7 @@ export const AdminProviderProjectionSchema = z.strictObject({
   kind: ProviderKindSchema,
   enabled: z.boolean(),
   regions: z.array(z.union([RegionIdSchema, z.literal("*")])).min(1).max(32),
-  timeoutMs: DurationSchema,
+  timeoutMs: z.number().int().min(100).max(180_000),
   costWeight: z.number().min(0).max(1_000),
   capabilities: z
     .array(

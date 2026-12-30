@@ -75,6 +75,7 @@ export interface AdminReadServiceOptions {
   authMode: "password";
   writeMode?: AdminRuntime["writeMode"];
   manifests: readonly ProviderManifest[];
+  inventoryStale?: () => boolean;
   platforms: readonly PlatformDefinition[];
   circuits: { listSnapshots(): Promise<CircuitSnapshot[]> };
   rollout: { loadSnapshot(): Promise<RolloutSnapshot> };
@@ -304,7 +305,7 @@ export class AdminReadService {
       settled(this.options.editorial.listRoutePolicies("published", this.options.region), this.options.readTimeoutMs)
     ]);
     const degraded: AdminDegradedSource[] = [];
-    if (circuitResult.failed) degraded.push("routing_health");
+    if (circuitResult.failed || this.options.inventoryStale?.()) degraded.push("routing_health");
     if (attemptResult.failed) degraded.push("operations");
     if (rolloutResult.failed) degraded.push("rollout");
     if (guardResult.failed) degraded.push("pilot_guard");
@@ -509,7 +510,7 @@ export class AdminReadService {
           healthyRouteCount,
           publicAvailability,
           contentCoverageBps,
-          seoReady: ["stable", "experimental"].includes(platform.status) && healthyRouteCount > 0 && contentCoverageBps === 10_000
+          seoReady: platform.status === "stable" && healthyRouteCount > 0 && contentCoverageBps === 10_000
         };
       })
     });
@@ -560,7 +561,7 @@ export class AdminReadService {
         displayName: presentation?.publicDisplayName ?? catalog.displayName,
         publicAvailability,
         contentCoverageBps,
-        seoReady: ["stable", "experimental"].includes(catalog.status) && healthyRouteCount > 0 && contentCoverageBps === 10_000
+        seoReady: catalog.status === "stable" && healthyRouteCount > 0 && contentCoverageBps === 10_000
       }] as const;
     }));
     const canaries = new Map((canaryResult.value ?? []).map((item) => [key(item.providerId, item.platform, item.region), item]));
@@ -786,7 +787,7 @@ export class AdminReadService {
     }
     const platforms = [...new Set(this.options.manifests.flatMap((manifest) =>
       manifest.platforms.map((capability) => capability.platform)
-    ))].slice(0, 32);
+    ))];
     const report = await withTimeout(this.options.beta.report({
       hours,
       platforms,

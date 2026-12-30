@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { loadYtDlpActivationConfiguration } from "../src/ytdlp-activation";
 describe("yt-dlp activation", () => {
+  it.each(["instagram:direct","instagram:relay"])("rejects %s",capability => {
+    expect(()=>loadYtDlpActivationConfiguration({YTDLP_APPROVED_PLATFORMS:"instagram",
+      YTDLP_DELIVERY_VERIFIED_CAPABILITIES:capability})).toThrow(/YTDLP_DELIVERY_VERIFIED_CAPABILITIES/);
+  });
   it("defaults closed", () => expect(loadYtDlpActivationConfiguration({})).toMatchObject({ enabled: false, approvedPlatforms: [] }));
   it.each(["streamable:direct", "streamable:relay", "streamable:artifact:", "streamable:artifact,streamable:artifact"])(
     "rejects an invalid Streamable capability %s", (capabilities) => {

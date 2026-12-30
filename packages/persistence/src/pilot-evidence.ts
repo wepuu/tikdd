@@ -12,7 +12,8 @@ import {
 import type { Pool, QueryResultRow } from "pg";
 
 interface ResolutionSourceRow extends QueryResultRow {
-  task_id: string;
+  sample_id: string;
+  terminal_at: Date;
   provider_id: string;
   platform: string;
   region: string;
@@ -110,30 +111,22 @@ export class PilotEvidenceRepository {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      const cutover = await client.query<{ eligible: boolean }>(
+        "SELECT first_day <= $1::date AS eligible FROM resolution_evidence_cutover WHERE version=2",
+        [utcDay]
+      );
+      if (!cutover.rows[0]?.eligible) {
+        await client.query("COMMIT");
+        return [];
+      }
+      if (start.getTime() < now.getTime() - 35 * 86_400_000) throw new Error("source_expired");
       const attempts = await client.query<ResolutionSourceRow>(
-        `WITH terminal_tasks AS (
-           SELECT id,status,result,updated_at,observation_class
-           FROM resolve_tasks
-           WHERE status IN ('succeeded','failed','expired') AND updated_at >= $1 AND updated_at < $2
-         ), route_depth AS (
-           SELECT pa.task_id,GREATEST(count(DISTINCT pa.provider_id)-1,0)::int AS fallback_depth
-           FROM provider_attempts pa JOIN terminal_tasks rt ON rt.id=pa.task_id GROUP BY pa.task_id
-         )
-         SELECT pa.task_id,pa.provider_id,pa.platform,pa.region,rt.observation_class,
-           CASE WHEN pa.status='succeeded' AND rt.status='succeeded'
-             AND rt.result->'provenance'->>'provider'=pa.provider_id THEN 'succeeded' ELSE 'failed' END AS status,
-           CASE WHEN pa.status='succeeded' AND rt.status='succeeded'
-             AND rt.result->'provenance'->>'provider'=pa.provider_id THEN NULL ELSE pa.failure_code END AS failure_code,
-           pa.started_at,pa.finished_at,LEAST(pa.duration_ms,120000)::int AS duration_ms,
-           rd.fallback_depth,
-           CASE WHEN rt.status='succeeded' AND rt.result->'provenance'->>'provider'=pa.provider_id
-             THEN COALESCE(jsonb_array_length(rt.result->'formats'),0) ELSE 0 END::int AS result_format_count,
-           CASE WHEN rt.status='succeeded' THEN (SELECT count(*)::int FROM delivery_candidates dc
-             WHERE dc.task_id=pa.task_id AND dc.provider_id=pa.provider_id) ELSE 0 END AS candidate_count
-         FROM provider_attempts pa
-         JOIN terminal_tasks rt ON rt.id=pa.task_id
-         JOIN route_depth rd ON rd.task_id=pa.task_id
-         ORDER BY pa.task_id,pa.provider_id,pa.platform,pa.region,pa.finished_at,pa.id`,
+        `SELECT sample_id,provider_id,platform,region,observation_class,status,failure_code,
+           started_at,finished_at,terminal_at,fallback_depth,result_format_count,candidate_count,
+           LEAST(120000,GREATEST(0,EXTRACT(epoch FROM finished_at-started_at)*1000))::int AS duration_ms
+         FROM provider_resolution_observations
+         WHERE terminal_at >= $1 AND terminal_at < $2
+         ORDER BY sample_id,attempt_order DESC`,
         [start, end]
       );
       const canaries = await client.query<QueryResultRow & {
@@ -158,7 +151,7 @@ export class PilotEvidenceRepository {
       }>(
         `SELECT provider_id,platform,region,observation_class,aggregate_revision::text,completeness
          FROM provider_daily_evidence
-         WHERE utc_day=$1 AND aggregation_version=1 AND taxonomy_version=1 FOR UPDATE`,
+         WHERE utc_day=$1 AND aggregation_version=2 AND taxonomy_version=2 FOR UPDATE`,
         [utcDay]
       );
       const revisionByTuple = new Map(previous.rows.map((row) => [
@@ -174,7 +167,7 @@ export class PilotEvidenceRepository {
       for(const [key,items] of lateGroups){const [providerId,platform,region,observationClass]=key.split("\0");const watermark=[...items].sort((a,b)=>a.ingestedAt.localeCompare(b.ingestedAt)).at(-1)!.ingestedAt;
         await client.query(`INSERT INTO provider_late_evidence_counts
           (provider_id,platform,region,observation_class,source_utc_day,detected_utc_day,aggregation_version,taxonomy_version,late_count,source_watermark,expires_at)
-          VALUES($1,$2,$3,$4,$5,$6,1,1,$7,$8,$9)
+          VALUES($1,$2,$3,$4,$5,$6,2,2,$7,$8,$9)
           ON CONFLICT(provider_id,platform,region,observation_class,source_utc_day,aggregation_version,taxonomy_version)
           DO UPDATE SET detected_utc_day=EXCLUDED.detected_utc_day,late_count=EXCLUDED.late_count,
             source_watermark=EXCLUDED.source_watermark,updated_at=NOW(),expires_at=EXCLUDED.expires_at`,
@@ -182,7 +175,7 @@ export class PilotEvidenceRepository {
       }
       const resolutions: ResolutionEvidenceObservation[] = [
         ...attempts.rows.map((row) => ({
-          taskId: row.task_id, providerId: row.provider_id, platform: row.platform,
+          taskId: row.sample_id, terminalAt: row.terminal_at.toISOString(), providerId: row.provider_id, platform: row.platform,
           region: row.region, observationClass: row.observation_class, status: row.status,
           failureCode: row.failure_code, startedAt: row.started_at.toISOString(),
           finishedAt: row.finished_at.toISOString(), durationMs: row.duration_ms,
@@ -198,7 +191,7 @@ export class PilotEvidenceRepository {
           candidateCount: 0, absoluteStop: false
         }))
       ];
-      const summaries = aggregatePilotEvidenceDay({ utcDay, resolutions, deliveries: mappedDeliveries, now, revisionByTuple })
+      const summaries = aggregatePilotEvidenceDay({ utcDay, resolutions, deliveries: mappedDeliveries, now, revisionByTuple, aggregationVersion: 2, taxonomyVersion: 2 })
         .filter((summary) => !sealed.has(`${summary.providerId}\0${summary.platform}\0${summary.region}\0${summary.observationClass}`));
       for (const summary of summaries) {
         await client.query(
@@ -257,7 +250,9 @@ export class PilotEvidenceRepository {
     const policy=PilotPolicySchema.parse(input.policy);
     const days=await this.listDailyEvidence({providerId:policy.providerId,platform:policy.platform,region:policy.region,
       observationClass:"internal",fromDay:policy.calibrationStartedAt.slice(0,10),toDay:new Date(new Date(policy.calibrationCompletedAt).getTime()-1).toISOString().slice(0,10)});
-    if(days.length!==3||days.some((day)=>day.completeness!=="sealed")||days.map((day)=>day.aggregateRevision).join(",")!==policy.calibrationDayRevisions.join(","))throw new Error("Calibration proposal requires the exact three sealed internal day revisions.");
+    if(days.length!==3||days.some((day)=>day.completeness!=="sealed"||
+      day.aggregationVersion!==policy.aggregationVersion||day.taxonomyVersion!==policy.taxonomyVersion)||
+      days.map((day)=>day.aggregateRevision).join(",")!==policy.calibrationDayRevisions.join(","))throw new Error("Calibration proposal requires the exact three sealed internal day revisions.");
     await this.pool.query(`INSERT INTO provider_calibration_proposals
       (proposal_id,provider_id,platform,region,observation_class,aggregation_version,taxonomy_version,day_revisions,
        proposed_policy,status,evidence_owner_id,revision,expires_at)

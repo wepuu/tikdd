@@ -21,6 +21,8 @@ import {
 } from "@tikdd/delivery-core";
 import type {
   DeliveryEvidenceContext,
+  RedemptionRejection,
+  TicketRejection,
   IssuedDeliveryTicket,
   RedeemedDeliveryCandidate
 } from "@tikdd/persistence";
@@ -33,8 +35,10 @@ export interface DeliveryRepository {
     formatId: string;
     tokenHash: Uint8Array;
     maximumTtlMs: number;
+    acceptPolicy?: (ticket: Pick<IssuedDeliveryTicket,"providerId"|"hostPolicyId"|"mode">) => boolean;
+    onRejected?: (reason: TicketRejection) => void;
   }): Promise<IssuedDeliveryTicket | null>;
-  redeemDeliveryTicket(tokenHash: Uint8Array): Promise<RedeemedDeliveryCandidate | null>;
+  redeemDeliveryTicket(tokenHash: Uint8Array, onRejected?: (reason: RedemptionRejection) => void): Promise<RedeemedDeliveryCandidate | null>;
   recordDeliveryRedemptionOutcome(input: {
     context: DeliveryEvidenceContext;
     result: "passed" | "candidate_expired" | "host_rejected" | "dns_rejected" | "mode_rejected" | "internal_error";
@@ -119,7 +123,12 @@ export async function createDeliveryApp(
       taskId: requestResult.data.taskId,
       formatId: requestResult.data.formatId,
       tokenHash: hashDeliveryToken(token),
-      maximumTtlMs: ticketTtlMs
+      maximumTtlMs: ticketTtlMs,
+      acceptPolicy: ({hostPolicyId,providerId,mode}) => {
+        const policy = getDeliveryHostPolicy(hostPolicyId);
+        return Boolean(policy && policy.providerId === providerId && policy.modes.includes(mode));
+      },
+      onRejected: reason => app.log.info({event:"delivery_rejected",stage:"issue",reason})
     });
     if (!issued || !["redirect", "proxy", "temporary-object"].includes(issued.mode)) {
       return reply.code(409).send({
@@ -160,7 +169,8 @@ export async function createDeliveryApp(
         error: { code: "DELIVERY_EXPIRED", message: "This delivery link is no longer valid." }
       });
     }
-    const redeemed = await options.repository.redeemDeliveryTicket(hashDeliveryToken(token.data));
+    const redeemed = await options.repository.redeemDeliveryTicket(hashDeliveryToken(token.data),
+      reason => app.log.info({event:"delivery_rejected",stage:"redeem",reason}));
     if (!redeemed || !["redirect", "proxy", "temporary-object"].includes(redeemed.candidate.mode)) {
       return reply.code(410).send({
         error: { code: "DELIVERY_EXPIRED", message: "This delivery link is no longer valid." }

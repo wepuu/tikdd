@@ -2,6 +2,8 @@ import { AdminPasswordAuthService } from "./auth";
 import { buildAdminApi } from "./app";
 import { loadAdminApiConfiguration } from "./config";
 import { AdminReadService } from "./read-service";
+import { workerManifestKey } from "@tikdd/contracts";
+import { workerInventory } from "./worker-manifests";
 import {
   AdminControlPlaneReadRepository,
   AdminContentManagementRepository,
@@ -21,6 +23,7 @@ import {
 import { listPlatformDefinitions } from "@tikdd/platform";
 import {
   DLPandaProvider,
+  LocoLoaderProvider, NineXBuddyProvider, CobaltProvider, YtDlpIsolatedProvider,
   PinterestVideoDownloaderProvider,
   FDownIsuruProvider,
   GetXHamsterProvider,
@@ -98,6 +101,30 @@ const providerAdapters = [
   })
 ];
 const manifests = providerAdapters.map(({manifest})=>manifest);
+const catalog = [...manifests,new LocoLoaderProvider().manifest,new NineXBuddyProvider().manifest,
+  new CobaltProvider().manifest,new YtDlpIsolatedProvider().manifest];
+const {deployment,region} = configuration;
+const unavailable = workerInventory(null,deployment,region,catalog,Date.now());
+let inventory = unavailable;
+let refreshing = false;
+async function refreshInventory() {
+  if (refreshing || redis.status !== "ready") return;
+  refreshing = true;
+  try {
+    const raw = await redis.get(workerManifestKey(deployment,region));
+    inventory = workerInventory(raw,deployment,region,catalog,Date.now());
+  } catch {
+    inventory = unavailable;
+  } finally {
+    refreshing = false;
+  }
+}
+const observeWorker = process.env.NODE_ENV === "production";
+const inventoryTimer = observeWorker ? setInterval(() => void refreshInventory(), 10_000).unref() : null;
+if (observeWorker) {
+  redis.on("ready",refreshInventory);
+  void refreshInventory();
+}
 const admission = loadAdmissionControlConfiguration();
 
 const reads = new AdminReadService({
@@ -105,7 +132,11 @@ const reads = new AdminReadService({
   region: configuration.region,
   authMode: "password",
   writeMode: configuration.writeMode,
-  manifests,
+  get manifests() {
+    if (!observeWorker) return manifests;
+    return (inventory.expiresAt > Date.now() ? inventory : unavailable).manifests;
+  },
+  inventoryStale: () => observeWorker && inventory.expiresAt <= Date.now(),
   platforms: listPlatformDefinitions(),
   circuits,
   rollout,
@@ -182,7 +213,7 @@ const contentManagement = new AdminContentManagementService({
   platforms: listPlatformDefinitions(),
   writes: new AdminContentManagementRepository(pool),
   publication: new AdminContentPublicationRepository(pool),
-  seoEligibility: async()=>{const routes=await reads.listRoutes();return listPlatformDefinitions().filter(platform=>["stable","experimental"].includes(platform.status)&&routes.routes.some(route=>route.tuple.platform===platform.id&&route.tuple.region===configuration.region&&route.manifestEnabled&&route.productionEligible&&route.allocationBps>0&&!["open","paused","unavailable","stale"].includes(route.state))).map(platform=>platform.id);},
+  seoEligibility: async()=>{const routes=await reads.listRoutes();return listPlatformDefinitions().filter(platform=>platform.status==="stable"&&routes.routes.some(route=>route.tuple.platform===platform.id&&route.tuple.region===configuration.region&&route.manifestEnabled&&route.productionEligible&&route.allocationBps>0&&!["open","paused","unavailable","stale"].includes(route.state))).map(platform=>platform.id);},
   revalidator: (paths,snapshotId) => webContentRevalidator.revalidate(paths,snapshotId)
   ,runtime:()=>reads.getRuntime()
   ,settings:{edge:configuration.edge,secretPresence:{originProof:Boolean(configuration.auth.originProof),csrfSigning:configuration.csrfSecret.length>=32,commandSigning:configuration.commandSecret.length>=32,webRevalidation:Boolean(configuration.webContent.revalidationSecret&&configuration.webContent.revalidationSecret.length>=32)}}
@@ -201,6 +232,7 @@ const app = buildAdminApi({
 });
 
 const close = async (signal: string) => {
+  if (inventoryTimer) clearInterval(inventoryTimer);
   app.log.info({ signal }, "shutting down");
   await app.close();
   await queue.close();

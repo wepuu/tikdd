@@ -55,6 +55,7 @@ export const ResolutionEvidenceObservationSchema = z.object({
   failureCode: ProviderFailureCodeSchema.nullable(),
   startedAt: z.string().datetime(),
   finishedAt: z.string().datetime(),
+  terminalAt: z.string().datetime().optional(),
   durationMs: z.number().int().nonnegative(),
   fallbackDepth: z.number().int().min(0).max(99),
   resultFormatCount: z.number().int().nonnegative(),
@@ -108,7 +109,8 @@ function percentile(values: readonly number[], ratio: number): number {
   const ordered = [...values].sort((a, b) => a - b);
   return ordered[Math.max(0, Math.ceil(ordered.length * ratio) - 1)] ?? 0;
 }
-function failureClass(code: string | null): string {
+function failureClass(code: string | null, version = 1): string {
+  if (version >= 2 && code === "provider_unavailable") return "unavailable";
   if (!code) return "other";
   if (["content_private", "authentication_required", "payment_required", "drm_protected", "geo_restricted", "content_not_found", "unsupported_url", "invalid_url"].includes(code)) return `terminal:${code}`;
   if (["invalid_result", "provider_schema_changed"].includes(code)) return "invalid_result";
@@ -160,7 +162,7 @@ export function aggregatePilotEvidenceDay(input: {
   };
   for (const raw of input.resolutions) {
     const item = ResolutionEvidenceObservationSchema.parse(raw);
-    const finished = new Date(item.finishedAt);
+    const finished = new Date(item.terminalAt ?? item.finishedAt);
     if (finished >= dayStart && finished < dayEnd) ensure(item).resolutions.push(item);
   }
   for (const raw of input.deliveries) {
@@ -186,10 +188,10 @@ export function aggregatePilotEvidenceDay(input: {
       durations.push(duration); fallbackDepths.push(item.fallbackDepth);
       increment(latencyHistogram, bucket(duration, latencyBounds));
       increment(fallbackHistogram, String(item.fallbackDepth));
-      if (item.status === "failed") increment(failures, failureClass(item.failureCode));
+      if (item.status === "failed") increment(failures, failureClass(item.failureCode, input.taxonomyVersion));
     }
     for (const item of group.deliveries) increment(deliveryCounts, `${item.stage}:${item.result}`);
-    const watermark = [...group.resolutions.map((item) => item.finishedAt), ...group.deliveries.map((item) => item.ingestedAt)].sort().at(-1) ?? dayStart.toISOString();
+    const watermark = [...group.resolutions.map((item) => item.terminalAt ?? item.finishedAt), ...group.deliveries.map((item) => item.ingestedAt)].sort().at(-1) ?? dayStart.toISOString();
     return PilotDailyEvidenceSchema.parse({
       providerId, platform, region, observationClass, utcDay: input.utcDay,
       windowStartedAt: dayStart.toISOString(), windowEndedAt: dayEnd.toISOString(), completeness,
