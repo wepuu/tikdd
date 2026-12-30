@@ -11,6 +11,9 @@ No URL, user, filename, IP address, credential or media is retained. The
 bounded cleanup job removes rows older than 48 hours. Admin displays 24 hours.
 
 Delivery distinguishes a completed server response from an aborted socket.
+For server downloads keep the final chunk pending until length validation,
+audit persistence and source cleanup finish. Otherwise the reverse proxy
+can consume Content-Length and close before the application finishes its response.
 The Web app can report validated browser bytes and ask whether the file was
 saved. A direct cross-origin redirect has no automatic completion signal.
 The endpoint accepts only the Web origin, a ticket id and an enumerated result.
