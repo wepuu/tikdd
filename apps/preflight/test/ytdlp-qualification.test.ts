@@ -26,6 +26,13 @@ const makeProvider = (): ResolverProvider => ({
 
 describe("yt-dlp qualification", () => {
   const streamableSample = { id: "first", url: "https://streamable.com/fixture" };
+  it("isolates X status samples and disallows direct delivery", () => {
+    const sample = {id:"post",url:"https://twitter.com/example/status/123456"};
+    const plan = parseYtDlpQualificationPlan({capability:"artifact",samples:[sample]});
+    expect(plan.samples[0]?.canonicalUrl).toBe("https://x.com/example/status/123456");
+    expect(()=>parseYtDlpQualificationPlan({capability:"direct",samples:[sample]})).toThrow();
+    expect(()=>parseYtDlpQualificationPlan({capability:"artifact",samples:[sample,streamableSample]})).toThrow();
+  });
   it("qualifies only distinct Reels and stops after the first failure",async () => {
     const first={id:"one",url:"https://www.instagram.com/reel/fixture/?utm_source=test"};
     const next={id:"two",url:"https://www.instagram.com/reel/another/"};

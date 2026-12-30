@@ -297,7 +297,7 @@ release_value() { if [ "$1" = YTDLP_APPROVED_PLATFORMS ]; then echo youtube; els
 install() { :; }
 compose() { :; }
 start_ytdlp_pot_provider() { echo pot; }
-for platforms in instagram streamable youtube youtube,streamable streamable,youtube; do
+for platforms in x instagram streamable youtube youtube,streamable streamable,youtube; do
   verify_ytdlp_qualification_platforms "$platforms"
   echo "$platforms"
   start_ytdlp_runner "$platforms"
@@ -306,6 +306,6 @@ for bad in "" "," streamable, youtube,youtube streamable,other; do
   if verify_ytdlp_qualification_platforms "$bad" 2>/dev/null; then exit 1; fi
 done
 ` });
-    expect(output.trim().split(/\r?\n/)).toEqual(["instagram", "streamable", "youtube", "pot", "youtube,streamable", "pot", "streamable,youtube", "pot"]);
+    expect(output.trim().split(/\r?\n/)).toEqual(["x", "instagram", "streamable", "youtube", "pot", "youtube,streamable", "pot", "streamable,youtube", "pot"]);
   });
 });

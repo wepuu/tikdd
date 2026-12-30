@@ -3,12 +3,13 @@ import { detectPlatform } from "@tikdd/platform";
 import {
   ProviderError,
   instagramReelUrl,
+  isXArtifactUrl,
   YtDlpIsolatedProvider,
   isYtDlpDeliveryCapability,
   type ResolverProvider
 } from "@tikdd/providers";
 
-const SUPPORTED_PLATFORMS = ["youtube", "streamable", "instagram"] as const;
+const SUPPORTED_PLATFORMS = ["youtube", "streamable", "instagram", "x"] as const;
 type QualificationPlatform = (typeof SUPPORTED_PLATFORMS)[number];
 const CAPABILITIES = ["direct", "relay", "artifact"] as const;
 const SAMPLE_ID_PATTERN = /^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/;
@@ -63,17 +64,21 @@ export function parseYtDlpQualificationPlan(value: unknown): YtDlpQualificationP
     identifiers.add(candidate.id);
     const detected = detectPlatform(candidate.url);
     if (!(SUPPORTED_PLATFORMS as readonly string[]).includes(detected.platform)) {
-      throw new Error("yt-dlp qualification accepts reviewed YouTube or Streamable samples and public Instagram Reels.");
+      throw new Error("yt-dlp qualification accepts reviewed YouTube or Streamable samples, public Instagram Reels and X posts.");
     }
     const platform = detected.platform as QualificationPlatform;
     if (!isYtDlpDeliveryCapability(platform, value.capability)) {
-      throw new Error("Streamable and Instagram qualification requires the artifact capability.");
+      throw new Error("Streamable, X and Instagram qualification requires the artifact capability.");
     }
     const canonicalUrl = platform === "instagram" ? instagramReelUrl(candidate.url) : detected.canonicalUrl;
+    if (platform === "x" && !isXArtifactUrl(detected.canonicalUrl)) throw new Error("Expected an X status URL.");
     if (!canonicalUrl || urls.has(canonicalUrl)) throw new Error("yt-dlp qualification samples must have distinct URLs matching the reviewed format.");
     urls.add(canonicalUrl);
     return { id: candidate.id, platform, sourceUrl: candidate.url, canonicalUrl };
   });
+  if (samples.some(sample => sample.platform === "x") && samples.some(sample => sample.platform !== "x")) {
+    throw new Error("Qualify X separately.");
+  }
   if (samples.some(sample => sample.platform === "instagram") && samples.some(sample => sample.platform !== "instagram")) {
     throw new Error("Qualify Instagram separately.");
   }
@@ -161,7 +166,7 @@ export async function runYtDlpQualification(
         durationMs: Date.now() - startedAt
       });
     }
-    if (sample.platform === "instagram" && results.at(-1)?.outcome !== "resolved") break;
+    if ((sample.platform === "instagram" || sample.platform === "x") && results.at(-1)?.outcome !== "resolved") break;
   }
   return results;
 }

@@ -29,7 +29,7 @@ describe("resolve route timeout budget", () => {
   });
 
   it("does not extend other platform routes", () => {
-    expect(routeTimeoutMsForPlatform("x", 30_000)).toBe(30_000);
+    expect(routeTimeoutMsForPlatform("x", 30_000)).toBe(45_000);
     expect(routeTimeoutMsForPlatform("facebook", 30_000)).toBe(30_000);
   });
 

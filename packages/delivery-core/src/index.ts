@@ -9,6 +9,7 @@ import { BlockList } from "node:net";
 import {
   DeliveryClientProcessingPlanSchema,
   INSTAGRAM_ARTIFACT_BYTES,
+  X_ARTIFACT_BYTES,
   ResolveResultSchema
 } from "@tikdd/contracts";
 import { z } from "zod";
@@ -556,6 +557,15 @@ export const YTDLP_YOUTUBE_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
   artifact: { rootId: "ytdlp-artifacts-v1", maximumBytes: 300 * 1_024 * 1_024, allowedMimeTypes: ["video/mp4"] }
 });
 
+export const YTDLP_X_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
+  id: "ytdlp-x-artifact-v1",
+  providerId: "ytdlp-isolated",
+  modes: ["temporary-object"],
+  hosts: [],
+  browserHandoff: "server-download",
+  artifact: { rootId: "ytdlp-artifacts-v1", maximumBytes: X_ARTIFACT_BYTES, allowedMimeTypes: ["video/mp4"] }
+});
+
 export const YTDLP_INSTAGRAM_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
   id: "ytdlp-instagram-artifact-v1",
   providerId: "ytdlp-isolated",
@@ -632,6 +642,7 @@ const HOST_POLICIES = new Map<string, DeliveryHostPolicy>([
   [YTDLP_YOUTUBE_RELAY_HOST_POLICY.id, YTDLP_YOUTUBE_RELAY_HOST_POLICY],
   [YTDLP_YOUTUBE_ARTIFACT_POLICY.id, YTDLP_YOUTUBE_ARTIFACT_POLICY],
   [YTDLP_INSTAGRAM_ARTIFACT_POLICY.id, YTDLP_INSTAGRAM_ARTIFACT_POLICY],
+  [YTDLP_X_ARTIFACT_POLICY.id, YTDLP_X_ARTIFACT_POLICY],
   [YTDLP_STREAMABLE_ARTIFACT_POLICY.id, YTDLP_STREAMABLE_ARTIFACT_POLICY]
 ]);
 
