@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadYtDlpActivationConfiguration } from "../src/ytdlp-activation";
 describe("yt-dlp activation", () => {
-  it.each(["instagram:direct","instagram:relay"])("rejects %s",capability => {
+  it.each(["instagram:direct","instagram:relay","x:direct","x:relay"])("rejects %s",capability => {
     expect(()=>loadYtDlpActivationConfiguration({YTDLP_APPROVED_PLATFORMS:"instagram",
       YTDLP_DELIVERY_VERIFIED_CAPABILITIES:capability})).toThrow(/YTDLP_DELIVERY_VERIFIED_CAPABILITIES/);
   });

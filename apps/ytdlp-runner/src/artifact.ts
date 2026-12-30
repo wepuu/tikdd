@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   YtDlpArtifactResponseSchema,
   INSTAGRAM_ARTIFACT_BYTES,
+  X_ARTIFACT_BYTES,
   type YtDlpArtifactRequest,
   type YtDlpArtifactResponse
 } from "@tikdd/contracts";
@@ -114,8 +115,11 @@ export class YtDlpArtifactStore {
       await mkdir(work, { mode: 0o700 });
       const outputTemplate = join(work, "media.%(ext)s");
       const reel = input.platform === "instagram";
-      const maximumBytes = reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
-      const format = reel
+      const tweet = input.platform === "x";
+      const maximumBytes = tweet ? X_ARTIFACT_BYTES : reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
+      const format = tweet
+        ? `b[ext=mp4][protocol=https][height<=${input.maximumHeight}]`
+        : reel
         ? `bv[ext=mp4][protocol=https][height<=${input.maximumHeight}][width<=1080]+ba[ext=m4a][protocol=https]`
         : `bv*[height<=${input.maximumHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${input.maximumHeight}][ext=mp4]/bv*[height<=${input.maximumHeight}]+ba/b[height<=${input.maximumHeight}]`;
       const printed = "after_move:{\"sourceId\":%(id)j,\"title\":%(title)j,\"author\":%(uploader)j,\"durationSeconds\":%(duration)j,\"extractor\":%(extractor_key)j,\"thumbnail\":%(thumbnail)j,\"width\":%(width)j,\"height\":%(height)j}";
@@ -124,7 +128,7 @@ export class YtDlpArtifactStore {
         "--quiet", "--no-warnings", "--no-simulate", "--socket-timeout", "10", "--js-runtimes", "node",
         ...buildYtDlpPlatformArgs(input.platform),
         "--output-na-placeholder", "null",
-        ...(input.platform === "streamable" || reel ? [
+        ...(input.platform === "streamable" || reel || tweet ? [
           "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0"
         ] : []),
         "--max-filesize", String(maximumBytes), "--format", format,
@@ -141,7 +145,11 @@ export class YtDlpArtifactStore {
           Number(metadata.height) > input.maximumHeight || !safeNumber(metadata.width) || Number(metadata.width) > 1080)) {
         throw new ArtifactValidationError("The Reel extractor or dimensions are invalid.");
       }
-      if (input.platform === "streamable" || input.platform === "youtube" || reel) {
+      if (tweet && (metadata.extractor !== "Twitter" || !safeNumber(metadata.height) ||
+          Number(metadata.height) > input.maximumHeight || !safeNumber(metadata.width))) {
+        throw new ArtifactValidationError("Invalid X extractor or dimensions.");
+      }
+      if (input.platform === "streamable" || input.platform === "youtube" || reel || tweet) {
         const remaining = deadline - this.now();
         if (remaining <= 0) throw new Error("Artifact preparation timed out.");
         validateMediaProbe(await this.run("ffprobe", [

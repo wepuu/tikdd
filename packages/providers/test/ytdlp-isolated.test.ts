@@ -19,6 +19,27 @@ const payload = { platform: "dailymotion", sourceId: "x123", title: "Example", a
     targetUrl: "https://vod-progressive.akamaized.net/example.mp4", headers: { Referer: "https://www.dailymotion.com/" } }] };
 
 describe("YtDlpIsolatedProvider", () => {
+  it("requires a rollout and a canonical X status before preparing an artifact", async () => {
+    const url = "https://x.com/example/status/123456";
+    const post = { ...input, platform: "x" as const, sourceUrl: url, canonicalUrl: url };
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({url, platform:"x", deadlineMs:35000, maximumHeight:720});
+      return Response.json({...streamablePayload, platform:"x", extractor:"Twitter", thumbnailUrl:null});
+    });
+    const provider = new YtDlpIsolatedProvider({enabled:true, hmacSecret:secret, approvedPlatforms:["x"],
+      deliveryVerifiedCapabilities:{x:"artifact"}, fetchImpl});
+    for (const canonicalUrl of ["https://x.com.evil.test/example/status/123","https://x.com@evil.test/example/status/123",
+      "https://x.com/example", "https://x.com/example/status/123/photo/1"]) {
+      await expect(provider.resolve({...post,canonicalUrl})).rejects.toMatchObject({failureCode:"unsupported_url",retryable:false});
+    }
+    const options = {production:true, region:"nl"};
+    await expect(new ProviderRouter([provider],options).resolve(post)).rejects.toMatchObject({attempts:[]});
+    const {resolution,attempts} = await new ProviderRouter([provider], {...options,rolloutSource:new StaticRolloutSource(true)}).resolve(post);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(attempts).toMatchObject([{platform:"x",status:"succeeded"}]);
+    expect(resolution.candidates).toMatchObject([{hostPolicyId:"ytdlp-x-artifact-v1",mode:"temporary-object"}]);
+    expect(JSON.stringify(resolution.result)).not.toMatch(/yta_|twimg/);
+  });
   const reel = {...input, platform:"instagram" as const, sourceUrl:"https://www.instagram.com/reel/fixture/?utm_source=test",
     canonicalUrl:"https://www.instagram.com/reel/fixture/"};
   const reelFixture = {...streamablePayload, platform:"instagram", extractor:"Instagram", thumbnailUrl:null,

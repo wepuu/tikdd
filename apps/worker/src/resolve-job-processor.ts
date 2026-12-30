@@ -34,6 +34,7 @@ export function routeTimeoutMsForPlatform(
   platform: ResolveJobData["platform"],
   configuredTimeoutMs: number
 ): number {
+  if (platform === "x") return Math.max(configuredTimeoutMs, 45_000);
   if (platform === "instagram") return Math.max(configuredTimeoutMs, INSTAGRAM_ROUTE_TIMEOUT_FLOOR_MS);
   if (platform === "xhamster") return Math.max(configuredTimeoutMs, XHAMSTER_ROUTE_TIMEOUT_FLOOR_MS);
   if (platform === "youtube") return Math.max(configuredTimeoutMs, YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS);
