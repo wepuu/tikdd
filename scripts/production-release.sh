@@ -551,8 +551,26 @@ verify_migration_safety() {
   fi
 }
 
+bridge() {
+  TIKDD_PRODUCTION_ENV_FILE="$release_env" python3 scripts/production-bridge.py "$1" "$2" "$compose_file"
+}
+
 stage_service() {
   service="$1"
+  case "$service" in
+    web|api|delivery)
+      if [ "${TIKDD_BRIDGE:-off}" = on ]; then
+        bridge start "$service"
+        run_stage_gate "bridge-$service"
+        bridge activate "$service"
+        compose up -d --no-deps --wait "$service"
+        run_stage_gate "$service"
+        bridge restore "$service"
+        run_stage_gate "restored-$service"
+        return
+      fi
+      ;;
+  esac
   compose up -d --wait "$service"
   run_stage_gate "$service"
 }
@@ -735,6 +753,19 @@ case "$action" in
     acquire_lock
     validate
     compose --profile admin pull admin-api admin
+    if [ "${TIKDD_BRIDGE:-off}" = on ]; then
+      test "$admin_origin_mode" = always-on
+      test "$expected_admin_write_mode" = full
+      bridge start admin
+      run_stage_gate bridge-admin
+      bridge activate admin
+      compose --profile admin up -d --wait admin-api admin
+      verify_admin_write_mode "$expected_admin_write_mode"
+      run_stage_gate admin-on-demand
+      bridge restore admin
+      run_stage_gate restored-admin
+      exit 0
+    fi
     if compose --profile admin up -d --wait admin-api admin; then
       :
     else

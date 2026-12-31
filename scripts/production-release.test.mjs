@@ -6,6 +6,22 @@ const releaseScript = readFileSync(new URL("./production-release.sh", import.met
 const productionCompose = readFileSync(new URL("../compose.production.yml", import.meta.url), "utf8");
 
 describe("production release Admin lifecycle", () => {
+  it("uses direct Node processes for long-running services", () => {
+    const image = readFileSync(new URL("../Dockerfile.production", import.meta.url), "utf8");
+    for (const app of ["api", "admin-api", "delivery", "worker"]) {
+      expect(productionCompose).toContain(`["node", "--import", "tsx", "apps/${app}/src/`);
+    }
+    expect(image).toContain('CMD ["node", "--import", "tsx", "apps/ytdlp-runner/src/server.ts"]');
+    expect(image).not.toContain('CMD ["pnpm"');
+  });
+
+  it("gates each candidate before cutover and waits for its replacement before restoring", () => {
+    for (const service of ['"$service"', 'admin']) {
+      const steps = releaseScript.split("bridge start " + service)[1].split("bridge restore " + service)[0];
+      expect(steps).toMatch(/run_stage_gate [^\n]+\s+bridge activate [^\n]+\s+compose .*--wait[^]*run_stage_gate/);
+      expect(steps).not.toContain("stop_admin_after_failure");
+    }
+  });
   it("validates the browser-facing public origin independently of Admin's internal Web origin", () => {
     expect(releaseScript).toMatch(/validate_public_web_origin\(\)/);
     expect(releaseScript).toMatch(/release_value TIKDD_WEB_PUBLIC_ORIGIN/);

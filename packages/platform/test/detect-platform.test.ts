@@ -123,6 +123,9 @@ describe("detectPlatform", () => {
 
   it.each([
     ["https://twitter.com/example/status/123?s=20", "https://x.com/example/status/123"],
+    ["https://x.com/example/status/123?share=fixture&s=46", "https://x.com/example/status/123"],
+    ["https://twitter.com/example/status/123/?other=fixture", "https://x.com/example/status/123"],
+    ["https://x.com/search?q=fixture", "https://x.com/search?q=fixture"],
     ["https://mobile.twitter.com/example/status/123?utm_source=share", "https://x.com/example/status/123"],
     ["https://www.x.com/example/status/123#fragment", "https://x.com/example/status/123"],
     ["http://x.com/example/status/123/photo/1", "https://x.com/example/status/123/photo/1"]

@@ -30,6 +30,9 @@ describe("yt-dlp qualification", () => {
     const sample = {id:"post",url:"https://twitter.com/example/status/123456"};
     const plan = parseYtDlpQualificationPlan({capability:"artifact",samples:[sample]});
     expect(plan.samples[0]?.canonicalUrl).toBe("https://x.com/example/status/123456");
+    expect(() => parseYtDlpQualificationPlan({capability:"artifact", samples:[
+      sample, {id:"shared",url:"https://x.com/example/status/123456?share=fixture"}
+    ]})).toThrow(/distinct/);
     expect(()=>parseYtDlpQualificationPlan({capability:"direct",samples:[sample]})).toThrow();
     expect(()=>parseYtDlpQualificationPlan({capability:"artifact",samples:[sample,streamableSample]})).toThrow();
   });

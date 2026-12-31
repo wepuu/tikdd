@@ -316,6 +316,11 @@ export function detectPlatform(
   removeTrackingParameters(url);
   if (platform === "x") {
     url.hostname = "x.com";
+    // A public status ID identifies the post independently of share parameters.
+    if (/^\/[a-zA-Z0-9_]{1,15}\/status\/[1-9]\d{0,19}\/?$/.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/\/$/, "");
+      url.search = "";
+    }
   }
 
   return { platform, canonicalUrl: url.toString() };

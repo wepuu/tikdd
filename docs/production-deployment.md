@@ -490,6 +490,30 @@ in generic cleanup, and never automatically delete the rollback release.
 
 ## 10. Release and rollback
 
+For a compatible NL upgrade only, set `TIKDD_BRIDGE=on` for deploy and
+admin-start (always-on, full mode). Requires Python 3, ss, pgrep, the reviewed
+TikDD vhosts and permission for graceful Nginx reloads. Reserve loopback
+ports 13300, 13301, 13400 and 13402. Back up both vhosts first. Run
+`python -B scripts/test_production_bridge.py` before release.
+
+Each HTTP service gets a temporary candidate with the same secrets and network
+restrictions. Check readiness and the shared-host gate before directing traffic
+to it. Wait for old workers to drain before replacing the normal service.
+Check the normal service before reversing the handoff. Monitor actual origin
+responses throughout. This does not duplicate background workers, Cobalt or
+extractors. Avoid active jobs during their replacement. Mixed versions must
+support the same schema, tickets and assets.
+
+On failure, hold the release. Check the active proxy_pass ports, health and
+old workers before touching either container. A serving candidate must remain
+up. If the standard port is unhealthy, recover that service first using the
+verified configuration. Under the deployment lock with the release env exported
+as TIKDD_PRODUCTION_ENV_FILE, use python3 scripts/production-bridge.py restore
+SERVICE compose.production.yml only if the vhost still selects the candidate.
+If the original port is already selected, verify worker drain and no connections
+before stopping only the matching unused tikdd-bridge containers. Check the
+restored vhost against the backup, rerun the gate and verify GreatPPT.
+
 `scripts/production-release.sh deploy` validates Compose, obtains `flock`, requires the stage gate,
 applies the backup-or-fresh-empty database gate, pulls immutable minimum-set images, starts each
 service in the reviewed order and validates the Provider preflight decision against the release's

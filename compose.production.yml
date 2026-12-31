@@ -159,7 +159,7 @@ services:
     <<: *application-base
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/api", "start"]
+    command: ["node", "--import", "tsx", "apps/api/src/server.ts"]
     restart: unless-stopped
     stop_grace_period: 20s
     environment:
@@ -200,7 +200,7 @@ services:
     <<: *application-base
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/worker", "start"]
+    command: ["node", "--import", "tsx", "apps/worker/src/worker.ts"]
     restart: unless-stopped
     stop_grace_period: 45s
     environment:
@@ -475,7 +475,7 @@ services:
     profiles: ["calibration"]
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/api", "start"]
+    command: ["node", "--import", "tsx", "apps/api/src/server.ts"]
     restart: "no"
     stop_grace_period: 20s
     environment:
@@ -520,7 +520,7 @@ services:
     profiles: ["calibration"]
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/worker", "start"]
+    command: ["node", "--import", "tsx", "apps/worker/src/worker.ts"]
     restart: "no"
     stop_grace_period: 45s
     environment:
@@ -564,7 +564,7 @@ services:
     <<: *application-base
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/delivery", "start"]
+    command: ["node", "--import", "tsx", "apps/delivery/src/server.ts"]
     restart: unless-stopped
     stop_grace_period: 20s
     environment:
@@ -603,7 +603,7 @@ services:
     profiles: ["admin"]
     image: ${TIKDD_SERVICE_IMAGE:-ghcr.io/example/tikdd-service:git-0000000000000000000000000000000000000000}
     build: *service-build
-    command: ["pnpm", "--filter", "@tikdd/admin-api", "start"]
+    command: ["node", "--import", "tsx", "apps/admin-api/src/server.ts"]
     restart: unless-stopped
     stop_grace_period: 20s
     environment:
