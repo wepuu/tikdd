@@ -2488,3 +2488,12 @@ See [ADR-0071](architecture/adr/0071-download-health.md). Validate a browser
 receipt, manual confirmation and deduplication, separate probe counts, Admin
 alerts and half-open recovery. Preserve operator denies and existing rollout
 limits. Never manufacture outages on production routes to test a circuit.
+
+### P2 · Lower release memory and preserve HTTP availability
+
+Compare direct Node startup against the same image with pnpm wrappers.
+Exercise the [NL HTTP handoff](production-deployment.md#10-release-and-rollback)
+one service at a time, record sampled availability and verify all temporary
+listeners are gone. Check X status share links with query parameters through
+browser save and the transport ledger. Keep YouTube throttling separate from
+download failures and do not replay private user submissions.
