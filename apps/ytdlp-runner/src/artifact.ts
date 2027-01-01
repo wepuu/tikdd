@@ -48,7 +48,7 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function validateMediaProbe(output: string): void {
+function validateMediaProbe(output: string) {
   let probe: { streams?: unknown; format?: { format_name?: unknown } } | null;
   try {
     probe = JSON.parse(output);
@@ -56,13 +56,14 @@ function validateMediaProbe(output: string): void {
     throw new ArtifactValidationError("The prepared artifact metadata is invalid.");
   }
   const streams = Array.isArray(probe?.streams) ? probe.streams : [];
-  const hasVideo = streams.some((stream) => stream?.codec_type === "video" && !stream.disposition?.attached_pic);
+  const video = streams.find((stream) => stream?.codec_type === "video" && !stream.disposition?.attached_pic);
   const hasAudio = streams.some((stream) => stream?.codec_type === "audio");
   const formats = probe?.format?.format_name;
-  if (!hasVideo || !hasAudio || typeof formats !== "string" ||
+  if (!video || !hasAudio || typeof formats !== "string" ||
       !formats.split(",").some((name) => ["mov", "mp4", "m4a", "3gp", "3g2", "mj2"].includes(name))) {
     throw new ArtifactValidationError("The prepared artifact is not a complete MP4 video.");
   }
+  return {width:safeNumber(video.width),height:safeNumber(video.height)};
 }
 
 export class YtDlpArtifactStore {
@@ -118,7 +119,7 @@ export class YtDlpArtifactStore {
       const tweet = input.platform === "x";
       const maximumBytes = tweet ? X_ARTIFACT_BYTES : reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
       const format = tweet
-        ? `b[ext=mp4][protocol=https][height<=${input.maximumHeight}]`
+        ? `b[ext=mp4][protocol=https][height<=?${input.maximumHeight}][filesize<=?${maximumBytes}]`
         : reel
         ? `bv[ext=mp4][protocol=https][height<=${input.maximumHeight}][width<=1080]+ba[ext=m4a][protocol=https]`
         : `bv*[height<=${input.maximumHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${input.maximumHeight}][ext=mp4]/bv*[height<=${input.maximumHeight}]+ba/b[height<=${input.maximumHeight}]`;
@@ -145,18 +146,22 @@ export class YtDlpArtifactStore {
           Number(metadata.height) > input.maximumHeight || !safeNumber(metadata.width) || Number(metadata.width) > 1080)) {
         throw new ArtifactValidationError("The Reel extractor or dimensions are invalid.");
       }
-      if (tweet && (metadata.extractor !== "Twitter" || !safeNumber(metadata.height) ||
-          Number(metadata.height) > input.maximumHeight || !safeNumber(metadata.width))) {
-        throw new ArtifactValidationError("Invalid X extractor or dimensions.");
-      }
+      if (tweet && metadata.extractor !== "Twitter") throw new ArtifactValidationError("Invalid X extractor.");
       if (input.platform === "streamable" || input.platform === "youtube" || reel || tweet) {
         const remaining = deadline - this.now();
         if (remaining <= 0) throw new Error("Artifact preparation timed out.");
-        validateMediaProbe(await this.run("ffprobe", [
+        const dimensions = validateMediaProbe(await this.run("ffprobe", [
           "-v", "error", "-protocol_whitelist", "file",
-          "-show_entries", "stream=codec_type:stream_disposition=attached_pic:format=format_name",
+          "-show_entries", "stream=codec_type,width,height:stream_disposition=attached_pic:format=format_name",
           "-of", "json", preparedPath
         ], Math.min(10_000, remaining), input.signal));
+        if (tweet) {
+          if (!dimensions.height || dimensions.height > input.maximumHeight || !dimensions.width) {
+            throw new ArtifactValidationError("Invalid X video dimensions.");
+          }
+          metadata.height = dimensions.height;
+          metadata.width = dimensions.width;
+        }
       }
       input.signal?.throwIfAborted();
       const checksum = await sha256(preparedPath);

@@ -6,25 +6,25 @@ import { describe, expect, it } from "vitest";
 import { ArtifactCapacityError, ArtifactValidationError, ARTIFACT_TTL_MS, MAXIMUM_ARTIFACT_BYTES, YtDlpArtifactStore } from "../src/artifact";
 
 describe("yt-dlp temporary artifact store", () => {
-  it.each(["complete","silent","wrong-extractor","oversized"])("validates X progressive MP4 (%s)", async scenario => {
+  it.each(["complete","silent","wrong-extractor","oversized","missing-hint","too-tall","missing-size"])("validates X progressive MP4 (%s)", async scenario => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-x-"));
     try {
       const store = new YtDlpArtifactStore(root, async (command,args) => {
         if (command === "ffprobe") return JSON.stringify({format:{format_name:"mp4"},
-          streams:scenario === "silent" ? [{codec_type:"video"}] : [{codec_type:"video"},{codec_type:"audio"}]});
+          streams:scenario === "silent" ? [{codec_type:"video"}] : [{codec_type:"video",width:1280, height:scenario==="too-tall"?1080:scenario==="missing-size"?null:720},{codec_type:"audio"}]});
         expect(args).toContain("Twitter,-generic");
         expect(args).toContain("--no-plugin-dirs");
-        expect(args[args.indexOf("--format")+1]).toBe("b[ext=mp4][protocol=https][height<=720]");
+        expect(args[args.indexOf("--format")+1]).toBe("b[ext=mp4][protocol=https][height<=?720][filesize<=?96000000]");
         expect(args[args.indexOf("--max-filesize")+1]).toBe("96000000");
         for (const flag of ["--retries","--fragment-retries","--extractor-retries"]) expect(args[args.indexOf(flag)+1]).toBe("0");
         const file = args[args.indexOf("--output")+1]!.replace("%(ext)s","mp4");
         await writeFile(file,"fixture");
         if (scenario === "oversized") await truncate(file,96_000_001);
         return JSON.stringify({sourceId:"123",extractor:scenario === "wrong-extractor" ? "Generic" : "Twitter",
-          width:1280,height:720,thumbnail:"https://pbs.twimg.com/fixture.jpg"});
+          width:1280,height:scenario==="missing-hint"?null:720,thumbnail:"https://pbs.twimg.com/fixture.jpg"});
       });
       const run = store.prepare({requestId:"x-test",platform:"x",url:"https://x.com/example/status/123",deadlineMs:35000,maximumHeight:720});
-      if (scenario === "complete") await expect(run).resolves.toMatchObject({thumbnailUrl:null,artifact:{quality:"720p"}});
+      if (scenario === "complete" || scenario === "missing-hint") await expect(run).resolves.toMatchObject({thumbnailUrl:null,artifact:{quality:"720p"}});
       else {
         await expect(run).rejects.toBeInstanceOf(ArtifactValidationError);
         expect(await readdir(root)).toEqual([]);
@@ -162,7 +162,7 @@ describe("yt-dlp temporary artifact store", () => {
         commands.push(command);
         if (command === "ffprobe") {
           expect(timeout).toBe(2_000);
-          expect(args).toContain("stream=codec_type:stream_disposition=attached_pic:format=format_name");
+          expect(args).toContain("stream=codec_type,width,height:stream_disposition=attached_pic:format=format_name");
           return JSON.stringify({ streams: [{ codec_type: "video" }, { codec_type: "audio" }],
             format: { format_name: "mov,mp4,m4a,3gp,3g2,mj2" } });
         }

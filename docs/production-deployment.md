@@ -512,7 +512,9 @@ as TIKDD_PRODUCTION_ENV_FILE, use python3 scripts/production-bridge.py restore
 SERVICE compose.production.yml only if the vhost still selects the candidate.
 If the original port is already selected, verify worker drain and no connections
 before stopping only the matching unused tikdd-bridge containers. Check the
-restored vhost against the backup, rerun the gate and verify GreatPPT.
+restored vhost against the backup, rerun the gate and verify the TikDD origins.
+GreatPPT has moved off this host. Omit its homepage and login checks from
+the host gate and any handoff scripts used for older release bundles.
 
 `scripts/production-release.sh deploy` validates Compose, obtains `flock`, requires the stage gate,
 applies the backup-or-fresh-empty database gate, pulls immutable minimum-set images, starts each
@@ -652,4 +654,5 @@ Admin, create rollout rules, contact a Provider, or begin a pilot.
 
 ## New server acceptance supplement
 
-See [new server reliability checks](next-server-reliability.md). Deployment and live downloads are pending.
+See [the NL deployment record](release-184-nl.md) for the current release.
+Repeat [new server reliability checks](next-server-reliability.md) on any future host.
