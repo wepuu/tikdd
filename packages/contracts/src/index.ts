@@ -302,7 +302,7 @@ export const DeliverySchema = z.object({
 });
 export type Delivery = z.infer<typeof DeliverySchema>;
 
-export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable", "instagram", "x"]);
+export const YtDlpRunnerPlatformSchema = z.enum(["dailymotion", "youtube", "streamable", "instagram", "x", "odnoklassniki"]);
 export type YtDlpRunnerPlatform = z.infer<typeof YtDlpRunnerPlatformSchema>;
 const YtDlpExtractionPlatformSchema = YtDlpRunnerPlatformSchema.extract(["dailymotion", "youtube"]);
 export type YtDlpDeliveryCapability = "direct" | "relay" | "artifact";
@@ -391,6 +391,9 @@ export type YtDlpRunnerResponse = z.infer<typeof YtDlpRunnerResponseSchema>;
 export const YtDlpArtifactIdSchema = z.string().regex(/^yta_[a-f0-9]{32}$/);
 export const INSTAGRAM_ARTIFACT_BYTES = 96_000_000;
 export const X_ARTIFACT_BYTES = 96_000_000;
+export function isOkVideo(value: string): boolean {
+  return /^https:\/\/ok\.ru\/video\/[1-9]\d{0,19}$/.test(value);
+}
 export function isXArtifactUrl(value: string): boolean {
   return /^https:\/\/x\.com\/[a-zA-Z0-9_]{1,15}\/status\/[1-9]\d{0,19}$/.test(value);
 }
@@ -406,6 +409,8 @@ export const YtDlpArtifactRequestSchema = z.strictObject({
   maximumHeight: z.number().int().min(144).max(1920).default(720)
 }).refine(input => input.platform === "instagram"
   ? instagramReelUrl(input.url) === input.url && input.deadlineMs <= 35_000
+  : input.platform === "odnoklassniki"
+  ? input.maximumHeight <= 720 && input.deadlineMs <= 35_000 && isOkVideo(input.url)
   : input.maximumHeight <= 720 && (input.platform !== "x" ||
     (input.deadlineMs <= 35_000 && isXArtifactUrl(input.url))));
 export type YtDlpArtifactRequest = z.infer<typeof YtDlpArtifactRequestSchema>;
@@ -433,6 +438,9 @@ export const YtDlpArtifactResponseSchema = z.strictObject({
 }).refine(({platform, extractor, thumbnailUrl, artifact}) => platform === "instagram"
   ? extractor === "Instagram" && thumbnailUrl === null && artifact.sizeBytes <= INSTAGRAM_ARTIFACT_BYTES &&
     artifact.width !== null && artifact.width <= 1080 && artifact.height !== null
+  : platform === "odnoklassniki"
+  ? extractor === "Odnoklassniki" && thumbnailUrl === null && artifact.sizeBytes <= 48_000_000 &&
+    artifact.width !== null && artifact.height !== null && artifact.height <= 720
   : (artifact.height ?? 0) <= 720 && (platform !== "x" ||
     (extractor === "Twitter" && thumbnailUrl === null && artifact.height !== null &&
       artifact.width !== null && artifact.sizeBytes <= X_ARTIFACT_BYTES)));

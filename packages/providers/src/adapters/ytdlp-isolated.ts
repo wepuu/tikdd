@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { isXArtifactUrl } from "@tikdd/contracts";
+import { isOkVideo, isXArtifactUrl } from "@tikdd/contracts";
 import { ResolveResultSchema, YtDlpArtifactRequestSchema, YtDlpArtifactResponseSchema, YtDlpRunnerErrorResponseSchema, YtDlpRunnerRequestSchema, YtDlpRunnerResponseSchema,
   instagramReelUrl, isYtDlpDeliveryCapability, type YtDlpDeliveryCapability, type ProviderDeliveryMode, type YtDlpArtifactRequest, type YtDlpRunnerPlatform, type YtDlpRunnerRequest } from "@tikdd/contracts";
 import { ProviderResolutionSchema, assertDeliveryTargetPolicy } from "@tikdd/delivery-core";
@@ -7,7 +7,7 @@ import { ProviderError } from "../errors";
 import type { ProviderManifest, ResolveInput, ResolverProvider } from "../index";
 import { createResolveResult, type ParsedFormat, type ProviderFetch } from "./shared";
 
-const SUPPORTED_PLATFORMS = ["dailymotion", "youtube", "streamable", "instagram", "x"] as const;
+const SUPPORTED_PLATFORMS = ["dailymotion", "youtube", "streamable", "instagram", "x", "odnoklassniki"] as const;
 export interface YtDlpIsolatedProviderOptions {
   enabled?: boolean; apiUrl?: string; hmacSecret?: string;
   approvedPlatforms?: readonly YtDlpRunnerPlatform[];
@@ -19,7 +19,7 @@ const modeFor = (capability: YtDlpDeliveryCapability): ProviderDeliveryMode => c
 const policyFor = (platform: YtDlpRunnerPlatform, capability: YtDlpDeliveryCapability) =>
   `ytdlp-${platform}-${capability === "relay" ? "relay" : capability === "artifact" ? "artifact" : "direct"}-v1`;
 const platformLabel = (platform: YtDlpRunnerPlatform): string => ({
-  dailymotion: "Dailymotion", streamable: "Streamable", youtube: "YouTube", instagram: "Instagram", x: "X"
+  dailymotion: "Dailymotion", streamable: "Streamable", youtube: "YouTube", instagram: "Instagram", x: "X", odnoklassniki: "OK.ru"
 })[platform];
 function sign(secret: string, timestamp: string, body: YtDlpRunnerRequest | YtDlpArtifactRequest): string {
   return createHmac("sha256", secret).update(`${timestamp}\n${JSON.stringify(body)}`).digest("base64url");
@@ -89,6 +89,9 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
     const artifact = capability === "artifact";
     const reel = platform === "instagram";
     const url = reel ? instagramReelUrl(input.canonicalUrl) : input.canonicalUrl;
+    if (platform === "odnoklassniki" && !isOkVideo(input.canonicalUrl)) {
+      throw new ProviderError("Expected a public OK.ru video.", "unsupported_url", false, false);
+    }
     if (platform === "x" && !isXArtifactUrl(input.canonicalUrl)) {
       throw new ProviderError("Only public X status links are supported.", "unsupported_url", false, false);
     }
@@ -99,7 +102,7 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
       throw new ProviderError("Not enough time for media preparation.", "provider_timeout", false, false);
     const body = artifact
       ? YtDlpArtifactRequestSchema.parse({ requestId: input.taskId, platform, url,
-          deadlineMs: reel || platform === "x" ? 35_000 : remaining, maximumHeight: reel ? 1920 : 720 })
+          deadlineMs: reel || platform === "x" || platform === "odnoklassniki" ? 35_000 : remaining, maximumHeight: reel ? 1920 : 720 })
       : YtDlpRunnerRequestSchema.parse({ requestId: input.taskId, platform, url: input.canonicalUrl, deadlineMs: 30_000 });
     const timestamp = String(Date.now());
     let response: Response;

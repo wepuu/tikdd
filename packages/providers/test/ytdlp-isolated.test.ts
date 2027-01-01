@@ -231,3 +231,22 @@ describe("YtDlpIsolatedProvider", () => {
     await expect(challenged.resolve(input)).rejects.toMatchObject({ failureCode: "provider_challenge", fallbackAllowed: true });
   });
 });
+
+it("routes only canonical OK.ru pages to artifact delivery", async () => {
+  const platform = "odnoklassniki" as const;
+  const url = "https://ok.ru/video/12345";
+  const sample = {...input, platform, sourceUrl:url, canonicalUrl:url};
+  const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+    ...streamablePayload, platform, extractor:"Odnoklassniki", thumbnailUrl:null
+  })));
+  const provider = new YtDlpIsolatedProvider({enabled:true,hmacSecret:secret,approvedPlatforms:[platform],
+    deliveryVerifiedCapabilities:{odnoklassniki:"artifact"},fetchImpl});
+  for (const canonicalUrl of ["https://ok.ru.evil.test/video/123", "https://ok.ru/profile/12",url+"?redirect=x"]) {
+    await expect(provider.resolve({...sample,canonicalUrl})).rejects.toMatchObject({failureCode:"unsupported_url"});
+  }
+  expect(fetchImpl).not.toHaveBeenCalled();
+  const router = new ProviderRouter([provider],{production:true,region:"nl",rolloutSource:new StaticRolloutSource(true)});
+  const {resolution}=await router.resolve(sample);
+  expect(resolution.candidates[0]).toMatchObject({mode:"temporary-object",hostPolicyId:"ytdlp-odnoklassniki-artifact-v1"});
+  expect(JSON.stringify(resolution.result)).not.toMatch(/yta_|okcdn/);
+});

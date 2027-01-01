@@ -117,14 +117,17 @@ export class YtDlpArtifactStore {
       const outputTemplate = join(work, "media.%(ext)s");
       const reel = input.platform === "instagram";
       const tweet = input.platform === "x";
-      const maximumBytes = tweet ? X_ARTIFACT_BYTES : reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
+      const ok = input.platform === "odnoklassniki";
+      const maximumBytes = ok ? 48_000_000 : tweet ? X_ARTIFACT_BYTES : reel ? INSTAGRAM_ARTIFACT_BYTES : MAXIMUM_ARTIFACT_BYTES;
       const format = tweet
         ? `b[ext=mp4][protocol=https][height<=?${input.maximumHeight}][filesize<=?${maximumBytes}]`
         : reel
         ? `bv[ext=mp4][protocol=https][height<=${input.maximumHeight}][width<=1080]+ba[ext=m4a][protocol=https]`
         : `bv*[height<=${input.maximumHeight}][ext=mp4]+ba[ext=m4a]/b[height<=${input.maximumHeight}][ext=mp4]/bv*[height<=${input.maximumHeight}]+ba/b[height<=${input.maximumHeight}]`;
       const printed = "after_move:{\"sourceId\":%(id)j,\"title\":%(title)j,\"author\":%(uploader)j,\"durationSeconds\":%(duration)j,\"extractor\":%(extractor_key)j,\"thumbnail\":%(thumbnail)j,\"width\":%(width)j,\"height\":%(height)j}";
-      const stdout = await this.run(this.command, [
+      const stdout = ok ? await this.run("python3", [
+        "-B", "scripts/okru-qualification.py", "--artifact", input.url, join(work, "media.mp4")
+      ], input.deadlineMs, input.signal) : await this.run(this.command, [
         "--ignore-config", "--no-config-locations", "--no-playlist", "--no-cache-dir",
         "--quiet", "--no-warnings", "--no-simulate", "--socket-timeout", "10", "--js-runtimes", "node",
         ...buildYtDlpPlatformArgs(input.platform),
@@ -147,7 +150,7 @@ export class YtDlpArtifactStore {
         throw new ArtifactValidationError("The Reel extractor or dimensions are invalid.");
       }
       if (tweet && metadata.extractor !== "Twitter") throw new ArtifactValidationError("Invalid X extractor.");
-      if (input.platform === "streamable" || input.platform === "youtube" || reel || tweet) {
+      if (input.platform === "streamable" || input.platform === "youtube" || reel || tweet || ok) {
         const remaining = deadline - this.now();
         if (remaining <= 0) throw new Error("Artifact preparation timed out.");
         const dimensions = validateMediaProbe(await this.run("ffprobe", [
@@ -155,9 +158,9 @@ export class YtDlpArtifactStore {
           "-show_entries", "stream=codec_type,width,height:stream_disposition=attached_pic:format=format_name",
           "-of", "json", preparedPath
         ], Math.min(10_000, remaining), input.signal));
-        if (tweet) {
+        if (tweet || ok) {
           if (!dimensions.height || dimensions.height > input.maximumHeight || !dimensions.width) {
-            throw new ArtifactValidationError("Invalid X video dimensions.");
+            throw new ArtifactValidationError("Invalid video dimensions.");
           }
           metadata.height = dimensions.height;
           metadata.width = dimensions.width;
