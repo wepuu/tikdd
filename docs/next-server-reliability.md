@@ -1,9 +1,10 @@
 # New server reliability checks
 
-Local development only. Keep the old production host unchanged. Follow the
+Migration is deferred. [Release #184](release-184-nl.md) ran on the existing NL
+host. For a future migration follow the
 [release runbook](production-deployment.md) and [ADR-0072](architecture/adr/0072-platform-availability.md).
 Record exact build, deployment, region, observed Worker inventory, policy revision
-and sanitized outcomes for each phase. Keep all live checks pending until the new host exists.
+and sanitized outcomes for each phase. Qualify the new egress independently.
 
 ## P0 — deployment and admission
 

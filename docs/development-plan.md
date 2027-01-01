@@ -2500,4 +2500,6 @@ download failures and do not replay private user submissions.
 
 ## Platform availability and delivery recovery
 
-See [new server reliability checks](next-server-reliability.md). Deployment and live downloads are pending.
+[#184 shipped on the existing NL host](release-184-nl.md). YouTube backup recovery
+and OK.ru media delivery remain open. Repeat [acceptance](next-server-reliability.md)
+on a new host if migration resumes.

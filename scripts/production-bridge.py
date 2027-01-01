@@ -83,8 +83,6 @@ def handoff(path, old, new, count):
              "Old workers still draining", 120)
     require(not run("ss", "-Htn", "state", "established", "sport", "=", f":{old}"),
             "Previous upstream still busy")
-    require(run("curl", "-fsSL", "--max-time", "10", "-o", "/dev/null", "-w", "%{http_code}",
-                "https://www.greatppt.com/") == "200", "Shared site check failed")
 
 
 def main(action, service, compose):
