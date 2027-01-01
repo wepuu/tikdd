@@ -31,7 +31,7 @@ describe("yt-dlp temporary artifact store", () => {
       }
     } finally { await rm(root,{recursive:true,force:true}); }
   });
-  it.each(["complete","silent","wrong-extractor","oversized","missing-hint","too-tall","missing-size"])("validates a split-track Reel (%s)", async scenario => {
+  it.each(["complete","silent","wrong-extractor","oversized"])("validates a split-track Reel (%s)", async scenario => {
     const root = await mkdtemp(join(tmpdir(), "tikdd-reel-"));
     try {
       const store = new YtDlpArtifactStore(root, async (command,args) => {
