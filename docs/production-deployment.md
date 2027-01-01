@@ -649,3 +649,7 @@ expired attestations before considering any later run.
 
 Deploying the profile definition is not authorization to start it, submit calibration URLs, enable
 Admin, create rollout rules, contact a Provider, or begin a pilot.
+
+## New server acceptance supplement
+
+See [new server reliability checks](next-server-reliability.md). Deployment and live downloads are pending.
