@@ -15,3 +15,8 @@ cleanup. No direct or relay mode, thumbnail, indexing or new landing page.
 
 Require two closed samples before enabling the NL Worker and rule. Disable
 the rule first on browser failure, then withdraw the capability.
+
+If the initial TLS connection times out, resets or is refused before the
+HTTP request, allow one other distinct address from the same validated DNS
+answer within the original deadline. Never retry a certificate failure,
+HTTP response or partial file. Log only a fixed failure stage.

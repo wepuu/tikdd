@@ -13,6 +13,33 @@ from urllib.parse import urlsplit
 VERSION = "2026.12.12"
 
 
+class MediaStatusError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+def failure_stage(error):
+    # Never propagate upstream text, signed targets or exception messages.
+    if isinstance(error, MediaStatusError):
+        if error.status in (400, 403, 404, 429):
+            return f"http_{error.status}"
+        return "http_other"
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timeout"
+    if isinstance(error, ssl.SSLError):
+        return "tls"
+    if isinstance(error, socket.gaierror):
+        return "dns"
+    if isinstance(error, (ConnectionError, http.client.HTTPException)):
+        return "transport"
+    if isinstance(error, ValueError):
+        return {"Invalid media response": "size", "Incomplete media response": "range",
+                "Invalid media type": "mime", "Incomplete MP4": "body",
+                "Unapproved media host": "host", "Unapproved DNS result": "dns",
+                "Invalid player header": "header"}.get(str(error), "invalid")
+    return "internal"
+
+
 def samples(values):
     if len(values) != 2 or len(set(values)) != 2 or not all(
         re.fullmatch(r"https://ok\.ru/video/[1-9][0-9]{0,19}", v) for v in values
@@ -40,18 +67,42 @@ def download(value, page, agent, output=None):
     if not hosts or any(not ipaddress.ip_address(h[4][0]).is_global for h in hosts):
         raise ValueError("Unapproved DNS result")
     # Use the validated address with original TLS SNI and Host. No redirects.
-    address = hosts[0][4][0]
+    addresses = list(dict.fromkeys(h[4][0] for h in hosts))
+    return fetch_pinned(u, page, agent, output, addresses[:2])
+
+
+def fetch_pinned(u, page, agent, output, addresses):
+    # One alternate validated IP on a failed connection, before any body is read.
+    for index, address in enumerate(addresses):
+        try:
+            return fetch_one(u, page, agent, output, address)
+        except ConnectionUnavailable:
+            if index + 1 == len(addresses):
+                raise
+
+
+class ConnectionUnavailable(ConnectionError):
+    pass
+
+
+def fetch_one(u, page, agent, output, address):
     conn = http.client.HTTPSConnection(u.hostname, timeout=8, context=ssl.create_default_context())
     conn._create_connection = lambda *args: socket.create_connection((address, 443), timeout=8)
     try:
+        try:
+            conn.connect()
+        except (ConnectionRefusedError, ConnectionResetError, TimeoutError) as error:
+            raise ConnectionUnavailable() from error
         conn.request("GET", u.path + ("?" + u.query if u.query else ""),
                      headers={"Range": "bytes=0-" if output else "bytes=0-1023",
                               "Accept-Encoding": "identity", "User-Agent": agent,
                               "Referer": page, "Accept": "*/*"})
         response = conn.getresponse()
+        if output and response.status not in (200, 206):
+            raise MediaStatusError(response.status)
         size = int(response.getheader("Content-Length", "0"))
         if output:
-            if response.status not in (200, 206) or not 1024 <= size <= 48_000_000:
+            if not 1024 <= size <= 48_000_000:
                 raise ValueError("Invalid media response")
             if response.status == 206 and response.getheader("Content-Range") != f"bytes 0-{size-1}/{size}":
                 raise ValueError("Incomplete media response")
@@ -84,6 +135,8 @@ def inspect(url, output=None):
         "--retries", "0", "--extractor-retries", "0", "--", url
     ], capture_output=True, timeout=40)
     if result.returncode:
+        if b"HTTP Error 429" in result.stderr:
+            return {"status": "http_429"}
         return {"status": "extraction-failed"}
     metadata = json.loads(result.stdout)
     if metadata.get("extractor_key") != "Odnoklassniki":
@@ -112,10 +165,10 @@ if __name__ == "__main__":
         try:
             result = inspect(*args.artifact)
             if result.get("extractor") != "Odnoklassniki":
-                raise ValueError()
+                sys.exit("okru:" + result["status"])
             print(json.dumps(result))
-        except Exception:
-            sys.exit("No video formats found")
+        except Exception as error:
+            sys.exit("okru:" + failure_stage(error))
         sys.exit(0)
     if not args.reviewed_samples_stdin:
         parser.error("No network requests without explicit sample review")

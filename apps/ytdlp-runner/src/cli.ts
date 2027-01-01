@@ -15,16 +15,23 @@ const EXTRACTORS: Readonly<Record<YtDlpRunnerPlatform, string>> = {
 export interface ClassifiedYtDlpFailure {
   code: YtDlpRunnerFailureCode;
   message: string;
+  stage?: string;
 }
 
 export class YtDlpProcessError extends Error {
-  constructor(readonly failureCode: YtDlpRunnerFailureCode, message: string) {
+  constructor(readonly failureCode: YtDlpRunnerFailureCode, message: string, readonly stage?: string) {
     super(message);
     this.name = "YtDlpProcessError";
   }
 }
 
 export function classifyYtDlpProcessFailure(errorOutput: string, code: number | null): ClassifiedYtDlpFailure {
+  const stage = /^okru:(extraction-failed|wrong-extractor|no-progressive-candidate|http_(?:400|403|404|429|other)|timeout|tls|dns|transport|size|range|mime|body|host|header|invalid|internal)$/.exec(errorOutput.trim())?.[1];
+  if (stage) {
+    const failure = stage === "http_429" ? "rate_limited" : stage === "timeout" ? "timeout"
+      : stage === "no-progressive-candidate" ? "no_media" : "extractor_error";
+    return { code: failure, stage, message: "OK.ru artifact preparation failed." };
+  }
   if (/impersonat(?:e|ion).*unavailable|none of these impersonate targets are available/i.test(errorOutput)) {
     return { code: "runtime_dependency_unavailable", message: "yt-dlp impersonation runtime is unavailable." };
   }
@@ -107,7 +114,7 @@ export function runProcess(command: string, args: readonly string[], timeoutMs: 
       if (code === 0) finish();
       else {
         const classified = classifyYtDlpProcessFailure(errorOutput.toString("utf8"), code);
-        finish(new YtDlpProcessError(classified.code, classified.message));
+        finish(new YtDlpProcessError(classified.code, classified.message, classified.stage));
       }
     });
   });

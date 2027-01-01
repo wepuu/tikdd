@@ -124,6 +124,7 @@ export function createYtDlpRunnerApp(options: CreateYtDlpRunnerAppOptions): Fast
     } catch (error) {
       const failure = error instanceof ArtifactCapacityError ? "capacity_unavailable" : failureCode(error, "extractor_error");
       request.log.warn({ event: "ytdlp_artifact_failure", platform: parsed.data.platform,
+        stage: error instanceof YtDlpProcessError ? error.stage : error instanceof ArtifactValidationError ? "validation" : undefined,
         requestId: parsed.data.requestId, failure });
       return reply.code(failureStatus(failure)).send({ error: { code: failure } });
     } finally {
