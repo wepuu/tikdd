@@ -1,6 +1,6 @@
 import { StaticRolloutSource } from "@tikdd/rollout-control";
 import { describe, expect, it, vi } from "vitest";
-import { ProviderRouter, YtDlpIsolatedProvider } from "../src/index";
+import { NoAdsDLProvider, ProviderError, ProviderRouter, YtDlpIsolatedProvider } from "../src/index";
 
 const secret = "provider-runner-secret-that-is-long-enough";
 const input = { taskId: "tsk_0123456789abcdef0123456789abcdef", sourceUrl: "https://www.dailymotion.com/video/x123",
@@ -116,6 +116,21 @@ describe("YtDlpIsolatedProvider", () => {
     expect(provider.manifest.timeoutMs).toBe(180_000);
   });
 
+  it("uses only the remaining YouTube budget and refuses insufficient time",async()=>{
+    const fetchImpl = vi.fn(async (_url:unknown, options?:RequestInit)=>{
+      expect(JSON.parse(String(options?.body)).deadlineMs).toBeLessThanOrEqual(70_000);
+      return new Response("",{status:503});
+    });
+    const provider = new YtDlpIsolatedProvider({enabled:true,hmacSecret:secret,approvedPlatforms:["youtube"],
+      deliveryVerifiedCapabilities:{youtube:"artifact"},fetchImpl});
+    const video = {...input,platform:"youtube",sourceUrl:"https://www.youtube.com/watch?v=fixture",
+      canonicalUrl:"https://www.youtube.com/watch?v=fixture"};
+    await expect(provider.resolve({...video,deadlineAt:Date.now()+29_000})).rejects.toMatchObject({failureCode:"provider_timeout"});
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(provider.resolve({...video,deadlineAt:Date.now()+70_000})).rejects.toMatchObject({failureCode:"provider_unavailable"});
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)).deadlineMs).toBeLessThanOrEqual(70_000);
+  });
   it("uses the platform label for a YouTube artifact candidate", async () => {
     const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: secret, approvedPlatforms: ["youtube"],
       deliveryVerifiedCapabilities: { youtube: "artifact" }, fetchImpl: async () => new Response(JSON.stringify({
@@ -130,6 +145,20 @@ describe("YtDlpIsolatedProvider", () => {
     expect(resolved.candidates[0]).toMatchObject({ hostPolicyId: "ytdlp-youtube-artifact-v1",
       artifact: { filename: "TikDD-YouTube-short-fixture-360p.mp4" } });
     expect(resolved.result.media.thumbnailUrl).toBe("https://i.ytimg.com/vi/fixture/hqdefault.jpg");
+    const primary = new NoAdsDLProvider({ enabled: true, deliveryVerified: true });
+    vi.spyOn(primary, "resolve").mockRejectedValue(new ProviderError("fixture", "provider_rate_limited", true, true));
+    const onFallback = vi.fn();
+    const router = new ProviderRouter([primary, provider], {
+      production: true, region: "nl", maxAttempts: 2, rolloutSource: new StaticRolloutSource(true)
+    });
+    const url = "https://www.youtube.com/watch?v=fixture";
+    const { attempts } = await router.resolve({ ...input, platform: "youtube", sourceUrl: url,
+      canonicalUrl: url, deadlineAt: Date.now() + 70_000, onFallback });
+    expect(attempts).toMatchObject([
+      { providerId: "noadsdl", failureCode: "provider_rate_limited" },
+      { providerId: "ytdlp-isolated", status: "succeeded" }
+    ]);
+    expect(onFallback).toHaveBeenCalledOnce();
   });
 
   it.each(["direct", "relay"] as const)("never offers Streamable %s or contacts the Runner", async (capability) => {

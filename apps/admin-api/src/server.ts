@@ -136,6 +136,20 @@ const reads = new AdminReadService({
     if (!observeWorker) return manifests;
     return (inventory.expiresAt > Date.now() ? inventory : unavailable).manifests;
   },
+  reliability:async()=> (await pool.query(`SELECT platform,provider_id provider,count(*)::int attempts,
+    count(*) FILTER(WHERE status='succeeded')::int successes,
+    count(*) FILTER(WHERE attempt_order>1)::int fallback,
+    count(*) FILTER(WHERE attempt_order>1 AND status='succeeded')::int recovered,
+    count(*) FILTER(WHERE failure_code='provider_timeout')::int timeouts,
+    (percentile_cont(0.5) WITHIN GROUP(ORDER BY extract(epoch from finished_at-started_at))*1000)::int p50,
+    (percentile_cont(0.95) WITHIN GROUP(ORDER BY extract(epoch from finished_at-started_at))*1000)::int p95
+    FROM provider_resolution_observations WHERE observation_class='public' AND terminal_at>=now()-interval '24 hours'
+    AND region=$1 GROUP BY platform,provider_id ORDER BY platform,provider_id`,[region])).rows,
+  demand:async()=> (await pool.query(`WITH bounds AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d)
+    SELECT platform,reason,COALESCE(sum(request_count) FILTER(WHERE day=d),0)::int today,
+    COALESCE(sum(request_count) FILTER(WHERE day>=d-6),0)::int AS week,sum(request_count)::int AS "month"
+    FROM platform_demand_daily,bounds WHERE day BETWEEN d-29 AND d
+    GROUP BY platform,reason ORDER BY "month" DESC,platform`)).rows,
   inventoryStale: () => observeWorker && inventory.expiresAt <= Date.now(),
   platforms: listPlatformDefinitions(),
   circuits,

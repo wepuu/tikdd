@@ -14,6 +14,47 @@ tags:
   - name: Resolve tasks
   - name: Deliveries
 paths:
+  /v1/platform-availability:
+    get:
+      operationId: getPlatformAvailability
+      tags: [Platforms]
+      responses:
+        "200":
+          description: Advisory only. Missing entries mean unknown.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [platforms]
+                properties:
+                  platforms:
+                    type: array
+                    maxItems: 256
+                    items:
+                      type: object
+                      required: [platform, status]
+                      properties:
+                        platform: { $ref: '#/components/schemas/Platform' }
+                        status: { type: string, enum: [available, degraded, unavailable, planned, paused, unknown] }
+  /v1/platform-demand:
+    post:
+      operationId: recordPlatformDemand
+      tags: [Platforms]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [platform]
+              properties:
+                platform: { $ref: '#/components/schemas/Platform' }
+      responses:
+        "204": { description: Observation handled }
+        "400": { description: Invalid platform observation }
+        "403": { description: Invalid origin }
+        "413": { description: Payload too large }
   /health/live:
     get:
       tags: [Health]
@@ -119,6 +160,10 @@ paths:
       responses:
         "200":
           description: Current task state.
+          headers:
+            X-TikDD-Resolve-Phase:
+              description: Optional progress hint when a fallback attempt has started.
+              schema: { type: string, enum: [fallback] }
           content:
             application/json:
               schema:

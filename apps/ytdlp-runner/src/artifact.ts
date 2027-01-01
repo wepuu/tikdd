@@ -158,6 +158,7 @@ export class YtDlpArtifactStore {
           "-of", "json", preparedPath
         ], Math.min(10_000, remaining), input.signal));
       }
+      input.signal?.throwIfAborted();
       const checksum = await sha256(preparedPath);
       const committedAt = this.now();
       const height = safeNumber(metadata.height);
@@ -184,6 +185,8 @@ export class YtDlpArtifactStore {
       });
       // yt-dlp can preserve an old Last-Modified. Start the janitor clock at publication.
       await utimes(preparedPath, new Date(committedAt), new Date(committedAt));
+      input.signal?.throwIfAborted();
+      if (this.now() >= deadline) throw new Error("Artifact preparation timed out.");
       await rename(preparedPath, finalPath);
       return response;
     } finally {

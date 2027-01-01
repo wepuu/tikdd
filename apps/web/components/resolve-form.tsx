@@ -1,5 +1,7 @@
 "use client";
 
+import { availabilityCopy, blocksSubmission, fallbackCopy } from "../lib/availability";
+import { PlatformAvailabilitySchema, type Availability } from "@tikdd/contracts";
 import type { ApiError, Delivery, DownloadFeedback, MediaFormat, Platform, ResolveTask, TaskError } from "@tikdd/contracts";
 import { detectPlatform, listPlatformDefinitions } from "@tikdd/platform";
 import {
@@ -240,10 +242,47 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
   const analyticsLocale = (["en", "zh-CN", "es", "fr", "de", "it", "tr", "pl", "ja"] as const).find((item) => item === locale) ?? "en";
   const analyticsPageType = pageType === "platform" ? "platform" : "homepage";
 
+  const [states,setStates] = useState<Partial<Record<Platform,Availability>>>({});
+  const [onBackup,setOnBackup] = useState(false);
+  const demandSeen = useRef(new Set<Platform>());
+  const notices = availabilityCopy[analyticsLocale];
   const detectedPlatform = useMemo(() => {
     if (!url.trim()) return null;
     try { return detectPlatform(url.trim()).platform; } catch { return null; }
   }, [url]);
+
+  const state = detectedPlatform ? states[detectedPlatform] ?? "unknown" : "unknown";
+  const blocked = blocksSubmission(state);
+  const suggestions = supported.platforms.map((name, index) => ({name, index})).filter(({name}) => {
+    if (!blocked) return true;
+    const id = listPlatformDefinitions().find(item => item.displayName === name)?.id;
+    return id && id !== "xhamster" && states[id] === "available";
+  });
+  useEffect(() => {
+    if (!detectedPlatform) { setStates({}); return; }
+    let active=true;
+    async function refresh() {
+      try {
+        const response=await fetch(apiBaseUrl+"/v1/platform-availability",{cache:"no-store",signal:AbortSignal.timeout(3000)});
+        if (!response.ok) throw new Error();
+        const snapshot=PlatformAvailabilitySchema.parse(await response.json());
+        if (active) setStates(Object.fromEntries(snapshot.platforms.map(x=>[x.platform,x.status])));
+      } catch { if (active) setStates({}); }
+    }
+    void refresh();
+    const timer=setInterval(()=>void refresh(),20000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[detectedPlatform]);
+
+  useEffect(()=>{
+    if (!blocked || !detectedPlatform || demandSeen.current.has(detectedPlatform)) return;
+    const timer=setTimeout(()=>{
+      demandSeen.current.add(detectedPlatform);
+      void fetch(apiBaseUrl+"/v1/platform-demand",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({platform:detectedPlatform}),referrerPolicy:"no-referrer"}).catch(()=>undefined);
+    },800);
+    return ()=>clearTimeout(timer);
+  },[detectedPlatform,blocked,url]);
 
   useEffect(() => {
     const scenario = readQaScenario();
@@ -366,11 +405,17 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
     return () => window.cancelAnimationFrame(animationFrame);
   }, [focusKey]);
 
-  async function pollTask(taskId: string, platform: Platform): Promise<void> {
+  async function pollTask(taskId: string, platform: Platform, signal?: AbortSignal): Promise<void> {
     const maximumAttempts = resolvePollMaxAttempts(platform);
+    signal?.throwIfAborted();
     for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, RESOLVE_POLL_INTERVAL_MS));
-      const response = await fetch(`${apiBaseUrl}/v1/resolve-tasks/${taskId}`, { cache: "no-store" });
+      await new Promise<void>((resolve,reject) => {
+        const abort = () => {clearTimeout(timer);reject(signal?.reason);};
+        const timer=setTimeout(()=>{signal?.removeEventListener("abort",abort);resolve();},RESOLVE_POLL_INTERVAL_MS);
+        signal?.addEventListener("abort",abort,{once:true});
+        if(signal?.aborted) abort();
+      });
+      const response = await fetch(`${apiBaseUrl}/v1/resolve-tasks/${taskId}`, { cache: "no-store", ...(signal ? {signal} : {}) });
       if (!response.ok) {
         throw {
           code: "RESOLVE_POLL_FAILED",
@@ -378,6 +423,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
           retryable: true
         } satisfies TaskError;
       }
+      if (response.headers.get("X-TikDD-Resolve-Phase")==="fallback") setOnBackup(true);
       const nextTask = (await response.json()) as ResolveTask;
       setTask(nextTask);
       if (terminalStates.has(nextTask.status)) return;
@@ -391,7 +437,9 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
 
   async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!detectedPlatform || isWorking) return;
+    if (!detectedPlatform || blocked || isWorking) return;
+    setOnBackup(false);
+    const deadline = detectedPlatform==="youtube" ? AbortSignal.timeout(120_000) : undefined;
     const analyticsSubmitPlatform = analyticsPlatform(detectedPlatform);
     if (analyticsSubmitPlatform) {
       trackWebEvent("resolve_submit", {
@@ -424,6 +472,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
       const response = await fetch(`${apiBaseUrl}/v1/resolve-tasks`, {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": idempotencyKey },
+        ...(deadline ? {signal:deadline} : {}),
         body: JSON.stringify({ url: normalizedUrl })
       });
       if (!response.ok) {
@@ -443,8 +492,12 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
       const createdTask = (await response.json()) as ResolveTask;
       submissionKeyRef.current = null;
       setTask(createdTask);
-      await pollTask(createdTask.id, detectedPlatform);
+      await pollTask(createdTask.id, detectedPlatform, deadline);
     } catch (caught) {
+      if (deadline?.aborted) {
+        setSubmissionError({code:"RESOLUTION_TIMEOUT",message:copy.timeout,retryable:true});
+        return;
+      }
       const taskError = caught as Partial<TaskError>;
       const code = typeof taskError.code === "string" ? taskError.code : "RESOLVE_REQUEST_FAILED";
       const retryable = typeof taskError.retryable === "boolean" ? taskError.retryable : true;
@@ -665,7 +718,9 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
   const failureActionLabel = failureIntent === "expired" ? copy.resolveAgainAction : copy.retryAction;
   const isTaskFocused = isWorking || Boolean(task) || Boolean(submissionError);
   const statusText = isWorking
-    ? copy.resolving
+    ? onBackup ? fallbackCopy[analyticsLocale] : detectedPlatform==="youtube" ? notices[3] : copy.resolving
+    : blocked && detectedPlatform && !result
+      ? platformName(detectedPlatform)+" · "+notices[state==="planned"?0:1]
     : result
       ? copy.ready
       : detectedPlatform
@@ -674,7 +729,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
   const resultTitle = result
     ? publicResultTitle(result, copy.resolvedTitle)
     : isWorking
-      ? copy.resolving
+      ? statusText
       : failureIntent
         ? failureTitle
         : copy.exampleTitle;
@@ -713,7 +768,7 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
             {url ? <button className="clear-link" type="button" onClick={clearLink} aria-label={copy.clear}><XIcon size={18} weight="bold" /></button> : null}
           </div>
           <span className="resolver-divider" aria-hidden="true" />
-          <button className="resolve-action" type="submit" disabled={!detectedPlatform || isWorking}>
+          <button className="resolve-action" type="submit" disabled={!detectedPlatform || blocked || isWorking}>
             {isWorking ? <CircleNotchIcon className="spin" size={21} weight="bold" /> : <DownloadSimpleIcon size={21} weight="bold" />}
             <span>{isWorking ? copy.working : copy.action}</span>
           </button>
@@ -723,9 +778,9 @@ export function ResolveForm({ copy, featureLabel, features, process, supported, 
         </div>
       </form>
 
-      <div className="platform-pills" id="supported">
-        <span>{supported.label}</span>
-        {supported.platforms.map((platform, index) => {
+      <div className="platform-pills" id="supported" hidden={!suggestions.length}>
+        {suggestions.length > 0 && <span>{blocked ? notices[2] : supported.label}</span>}
+        {suggestions.map(({name: platform, index}) => {
           const Icon = platformIcons[index] ?? DotsThreeIcon;
           return <span className="platform-pill" key={platform}><Icon size={18} weight="fill" aria-hidden="true" />{platform}</span>;
         })}

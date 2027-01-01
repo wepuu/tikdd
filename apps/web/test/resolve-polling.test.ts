@@ -19,8 +19,8 @@ describe("resolve polling budget", () => {
   });
 
   it("keeps polling through the bounded YouTube primary and fallback route", () => {
-    expect(YOUTUBE_RESOLVE_POLL_MAX_ATTEMPTS).toBe(120);
-    expect(YOUTUBE_RESOLVE_POLL_WINDOW_MS).toBe(90_000);
+    expect(YOUTUBE_RESOLVE_POLL_MAX_ATTEMPTS).toBe(160);
+    expect(YOUTUBE_RESOLVE_POLL_WINDOW_MS).toBe(120_000);
     expect(YOUTUBE_RESOLVE_POLL_WINDOW_MS).toBeGreaterThan(75_000);
     expect(resolvePollMaxAttempts("youtube")).toBe(YOUTUBE_RESOLVE_POLL_MAX_ATTEMPTS);
     expect(resolvePollMaxAttempts("instagram")).toBe(RESOLVE_POLL_MAX_ATTEMPTS);

@@ -300,6 +300,19 @@ export function AdminConsole({ initialSnapshot, buildId }: { initialSnapshot: Ad
           <section className="beta-health-section" id="download-outcomes">
             <SectionHeading eyebrow="DOWNLOADS / 24H" title="近 24 小时下载结果"
               detail="保存率仅按用户主动反馈计算。浏览器收齐、服务器发完与保存反馈可能重叠。未观测到传输结果的跳转列为未知，探测不计入用户下载。" />
+            {snapshot.routes.status==="ready" && Boolean(snapshot.routes.data.reliability?.length) &&
+              <section className="panel download-report"><h3>线路解析 · 最近 24 小时</h3>
+                <table><thead><tr>{["平台与线路","解析成功 / 尝试","回退成功 / 接管","超时","P50 毫秒","P95 毫秒"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+                <tbody>{snapshot.routes.data.reliability?.map(row=><tr key={row.platform+row.provider}>
+                  <th scope="row">{row.platform}<small>{row.provider}</small></th>
+                  <td>{row.successes} / {row.attempts}</td><td>{row.recovered} / {row.fallback}</td>
+                  <td>{row.timeouts}</td><td>{row.p50}</td><td>{row.p95}</td></tr>)}</tbody></table></section>}
+            {snapshot.routes.status==="ready" && Boolean(snapshot.routes.data.demand?.length) &&
+              <section className="panel download-report"><h3>平台需求 · UTC</h3>
+                <table><thead><tr><th>平台</th><th>状态</th><th>今日</th><th>7 天</th><th>30 天</th></tr></thead>
+                <tbody>{snapshot.routes.data.demand?.map(row=><tr key={row.platform+row.reason}>
+                  <td>{row.platform}</td><td>{{planned:"未开放",paused:"已暂停",unavailable:"暂时故障"}[row.reason]}</td>
+                  <td>{row.today}</td><td>{row.week}</td><td>{row.month}</td></tr>)}</tbody></table></section>}
             {snapshot.routes.status === "ready" && snapshot.routes.data.downloadHealth ?
               snapshot.routes.data.downloadHealth.length ? <div className="panel download-report">
                 <table><thead><tr>{["平台与线路","兑换","浏览器收齐","服务器发完","传输失败","中断","未知","确认保存 / 反馈","保存率","探测失败 / 总数"].map(title =>

@@ -6,7 +6,7 @@ import {
   loadAdmissionControlConfiguration
 } from "@tikdd/admission-control";
 import {
-  CreateResolveTaskRequestSchema,
+  availabilityKey, PlatformAvailabilitySchema, PlatformSchema, CreateResolveTaskRequestSchema,
   IdempotencyKeySchema,
   loadResolveQueueName,
   ResolveJobDataSchema,
@@ -112,6 +112,7 @@ const resolveQueue = new Queue<ResolveJobData>(resolveQueueName, { connection: r
 await app.register(cors, {
   origin: webOrigin,
   methods: ["GET", "POST"],
+  exposedHeaders: ["X-TikDD-Resolve-Phase"],
   allowedHeaders: ["content-type", "idempotency-key"]
 });
 
@@ -133,6 +134,38 @@ app.get("/health/ready", async (_request, reply) => {
   } catch {
     return reply.code(503).send({ status: "not-ready", service: "api" });
   }
+});
+
+async function platformAvailability() {
+  if (redis.status !== "ready") return {platforms:[]};
+  try {
+    const raw = await Promise.race([
+      redis.get(availabilityKey(process.env.TIKDD_DEPLOYMENT_ID ?? "tikdd",workerRegion)),
+      new Promise<null>(resolve=>setTimeout(()=>resolve(null),250))
+    ]);
+    if (raw) return PlatformAvailabilitySchema.parse(JSON.parse(raw));
+  } catch { /* Stale or missing inventory cannot grant or deny a route. */ }
+  return {platforms:[]};
+}
+app.get("/v1/platform-availability", platformAvailability);
+app.post("/v1/platform-demand", {bodyLimit:128}, async (request,reply) => {
+  if (request.headers.origin !== webOrigin) return reply.code(403).send();
+  const value = request.body;
+  if (!value || typeof value !== "object" || !("platform" in value) || Object.keys(value).length!==1)
+    return reply.code(400).send();
+  const platform = PlatformSchema.safeParse(value.platform);
+  if (!platform.success) return reply.code(400).send();
+  const status = (await platformAvailability()).platforms.find(x=>x.platform===platform.data)?.status;
+  if (status && ["planned","paused","unavailable"].includes(status)) {
+    const key = `tikdd:demand-limit:${workerRegion}:${platform.data}:${Math.floor(Date.now()/60000)}`;
+    const result = await redis.multi().incr(key).expire(key,120).exec();
+    if (Number(result?.[0]?.[1]) <= 60) {
+      await pool.query(`INSERT INTO platform_demand_daily(day,platform,reason)
+        VALUES ((now() AT TIME ZONE 'UTC')::date,$1,$2) ON CONFLICT(day,platform,reason)
+        DO UPDATE SET request_count=platform_demand_daily.request_count+1`,[platform.data,status]);
+    }
+  }
+  return reply.code(204).send();
 });
 
 app.get("/v1/platforms", async () => ({
@@ -214,6 +247,14 @@ app.post("/v1/resolve-tasks", async (request, reply) => {
   }
 
   const now = new Date();
+  const availability = (await platformAvailability()).platforms.find(x=>x.platform===detected.platform)?.status;
+  if (availability && ["planned","paused","unavailable"].includes(availability)) {
+    const temporary = availability==="unavailable";
+    return reply.code(temporary?503:422).send({error:{
+      code:temporary?"PLATFORM_TEMPORARILY_UNAVAILABLE":"PLATFORM_NOT_OPEN",
+      message:"Platform is currently unavailable.",retryable:temporary
+    }});
+  }
   const taskId = `tsk_${randomUUID().replaceAll("-", "")}`;
   const admissionPermitId =
     idempotencyKeyResult?.success === true
@@ -352,6 +393,7 @@ app.post("/v1/resolve-tasks", async (request, reply) => {
   const task = admission.task;
 
   const jobData = ResolveJobDataSchema.parse({
+    ...(detected.platform==="youtube"?{deadlineAt:now.getTime()+120_000}:{}),
     taskId: task.id,
     admissionPermitId,
     admissionReferenceId,
@@ -399,6 +441,13 @@ app.get<{ Params: { taskId: string } }>("/v1/resolve-tasks/:taskId", async (requ
         retryable: false
       }
     });
+  }
+  if (task.platform==="youtube" && task.status==="resolving" && redis.status==="ready") {
+    const fallback = await Promise.race([
+      redis.get("tikdd:task-fallback:"+task.id).catch(()=>null),
+      new Promise<null>(resolve=>setTimeout(()=>resolve(null),100))
+    ]);
+    if (fallback==="1") reply.header("X-TikDD-Resolve-Phase","fallback");
   }
   return toPublicResolveTask(task);
 });
