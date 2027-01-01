@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { buildYtDlpPlatformArgs, classifyYtDlpProcessFailure } from "../src/cli";
 
 describe("yt-dlp process failure classification", () => {
+  it("reports only reviewed OK.ru stages and distinguishes absent formats from delivery failures", () => {
+    for (const [stage, code] of Object.entries({
+      http_429: "rate_limited", http_400: "extractor_error", timeout: "timeout",
+      "no-progressive-candidate": "no_media", "extraction-failed": "extractor_error", range: "extractor_error"
+    })) {
+      expect(classifyYtDlpProcessFailure(`okru:${stage}\n`, 1)).toMatchObject({ stage, code });
+    }
+    const result = classifyYtDlpProcessFailure("okru:http_400\nhttps://example.invalid/secret", 1);
+    expect(result.stage).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
   it("enables the PO Token plugin only for YouTube", () => {
     const previousClient = process.env.YTDLP_YOUTUBE_PLAYER_CLIENT;
     const previousProvider = process.env.YTDLP_YOUTUBE_POT_PROVIDER_URL;
