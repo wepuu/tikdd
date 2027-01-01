@@ -116,6 +116,7 @@ export function createYtDlpRunnerApp(options: CreateYtDlpRunnerAppOptions): Fast
     const controller = new AbortController();
     const abort = () => controller.abort();
     request.raw.once("aborted", abort);
+    reply.raw.once("close", abort);
     try {
       const detected = detectPlatform(parsed.data.url);
       if (detected.platform !== parsed.data.platform) return reply.code(400).send({ error: { code: "platform_mismatch" } });
@@ -127,6 +128,7 @@ export function createYtDlpRunnerApp(options: CreateYtDlpRunnerAppOptions): Fast
       return reply.code(failureStatus(failure)).send({ error: { code: failure } });
     } finally {
       request.raw.removeListener("aborted", abort);
+      reply.raw.removeListener("close", abort);
       releaseAdmission();
     }
   });

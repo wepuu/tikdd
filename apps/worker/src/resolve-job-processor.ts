@@ -27,7 +27,7 @@ type CompletionStage = "candidate_preparation" | "completion_persistence";
 
 export const INSTAGRAM_ROUTE_TIMEOUT_FLOOR_MS = 45_000;
 export const XHAMSTER_ROUTE_TIMEOUT_FLOOR_MS = 90_000;
-export const YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS = 75_000;
+export const YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS = 120_000;
 export const ARTIFACT_ROUTE_TIMEOUT_FLOOR_MS = 180_000;
 
 export function routeTimeoutMsForPlatform(
@@ -37,7 +37,7 @@ export function routeTimeoutMsForPlatform(
   if (platform === "x") return Math.max(configuredTimeoutMs, 45_000);
   if (platform === "instagram") return Math.max(configuredTimeoutMs, INSTAGRAM_ROUTE_TIMEOUT_FLOOR_MS);
   if (platform === "xhamster") return Math.max(configuredTimeoutMs, XHAMSTER_ROUTE_TIMEOUT_FLOOR_MS);
-  if (platform === "youtube") return Math.max(configuredTimeoutMs, YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS);
+  if (platform === "youtube") return YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS;
   if (platform === "dailymotion" || platform === "streamable") return Math.max(configuredTimeoutMs, ARTIFACT_ROUTE_TIMEOUT_FLOOR_MS);
   return configuredTimeoutMs;
 }
@@ -60,6 +60,7 @@ export interface ResolveJobProcessorDependencies {
   routeTimeoutMs: number;
   candidateCipher: Parameters<typeof prepareEncryptedCandidates>[0]["cipher"];
   allowResolutionOnly: boolean;
+  onFallback?: () => void;
   releaseAdmission(data: ResolveJobData): Promise<void>;
   logInternal(event: Record<string, unknown>): void;
   prepareCandidates?: typeof prepareEncryptedCandidates;
@@ -150,6 +151,16 @@ export async function processResolveJob(
     throw new UnrecoverableError(error.message);
   }
 
+  const deadlineAt = data.platform==="youtube"
+    ? Math.min(data.deadlineAt ?? Infinity,Date.now()+YOUTUBE_ROUTE_TIMEOUT_FLOOR_MS)-5000
+    : undefined;
+  async function expire(): Promise<never> {
+    const message = "Resolution deadline exceeded.";
+    await dependencies.tasks.fail(data.taskId,{code:"RESOLUTION_TIMEOUT",message,retryable:true});
+    await releaseAdmissionBestEffort(data,dependencies);
+    throw new UnrecoverableError(message);
+  }
+  if (deadlineAt!==undefined && deadlineAt<=Date.now()) return expire();
   let routed: Awaited<ReturnType<ProviderRouter["resolve"]>>;
   try {
     routed = await dependencies.router.resolve({
@@ -157,13 +168,16 @@ export async function processResolveJob(
       sourceUrl: data.sourceUrl,
       canonicalUrl: detected.canonicalUrl,
       platform: detected.platform,
-      signal: AbortSignal.timeout(
-        routeTimeoutMsForPlatform(data.platform, dependencies.routeTimeoutMs)
-      )
+      ...(deadlineAt===undefined ? {} : {deadlineAt}),
+      ...(data.platform==="youtube" && dependencies.onFallback ? {onFallback:dependencies.onFallback} : {}),
+      signal: AbortSignal.timeout(deadlineAt===undefined
+        ? routeTimeoutMsForPlatform(data.platform, dependencies.routeTimeoutMs)
+        : Math.max(1,deadlineAt-Date.now()))
     });
   } catch (error) {
     if (!(error instanceof ProviderRoutingError)) throw error;
     await dependencies.tasks.recordProviderAttempts(data.taskId, error.attempts);
+    if (deadlineAt!==undefined && Date.now()>=deadlineAt) return expire();
     const lastAttempt = error.attempts.at(-1);
     const automaticRetry = error.retryable && shouldAutomaticallyRetryProviderFailure({
       platform: data.platform,
@@ -180,6 +194,10 @@ export async function processResolveJob(
     throw new UnrecoverableError(error.message);
   }
 
+  if (deadlineAt!==undefined && Date.now()>=deadlineAt) {
+    await dependencies.tasks.recordProviderAttempts(data.taskId,routed.attempts);
+    return expire();
+  }
   // External resolution has succeeded. Nothing below this boundary may replay the Provider.
   let candidates: ReturnType<typeof prepareEncryptedCandidates>;
   try {

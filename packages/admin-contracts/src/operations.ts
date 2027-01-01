@@ -243,6 +243,11 @@ export const DownloadHealthRowSchema = z.strictObject({
   probeFailures: downloadCount, lastProbe: AdminTimestampSchema.nullable()
 });
 export const AdminRouteListSchema = z.strictObject({
+  reliability:z.array(z.object({
+    platform:PlatformIdSchema,provider:z.string(),attempts:z.number().int(),successes:z.number().int(),
+    fallback:z.number().int(),recovered:z.number().int(),timeouts:z.number().int(),p50:z.number().int(),p95:z.number().int()
+  })).optional(),
+  demand:z.array(z.object({platform:z.string(),reason:z.enum(["planned","paused","unavailable"]),today:z.number().int(),week:z.number().int(),month:z.number().int()})).optional(),
   downloadHealth: z.array(DownloadHealthRowSchema).max(2000).optional(),
   schemaVersion: AdminSchemaVersionSchema,
   generatedAt: AdminTimestampSchema,

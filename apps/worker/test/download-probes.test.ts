@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { StaticRolloutSource } from "@tikdd/rollout-control";
-import { TikCDProvider } from "@tikdd/providers";
+import { TikCDProvider, YtDlpIsolatedProvider } from "@tikdd/providers";
 import type { CircuitSnapshot } from "@tikdd/routing-health";
 import { parseProbeSamples, probeMode, probeOnce } from "../src/download-probes";
 
@@ -21,6 +21,25 @@ describe("bounded recovery probes", () => {
     expect(probeMode({...snapshot,state:"closed",sampleCount:1},now)).toBeNull();
     expect(probeMode(null,now)).toBe("idle");
   });
+  it("reserves a separate opt-in slot for the YouTube backup", async () => {
+    const provider = new YtDlpIsolatedProvider({ enabled: true, hmacSecret: "fixture-secret-that-is-long-enough-for-testing",
+      approvedPlatforms: ["youtube"], deliveryVerifiedCapabilities: {youtube: "artifact"} });
+    const resolve = vi.spyOn(provider, "resolve").mockRejectedValue(new Error("fixture"));
+    const reserve = vi.fn().mockResolvedValue("OK");
+    const options = {
+      samples: parseProbeSamples('["https://www.youtube.com/watch?v=abcdefghijk"]'),
+      deployment: "fixture", providers: [provider], store: {getSnapshot: async () => null},
+      tasks: {recordRecoveryProbe: vi.fn()}, redis: {set: reserve},
+      routing: {region: "nl", production: true, rolloutSource: new StaticRolloutSource(true), healthSource: {
+        get: async () => ({state:"closed" as const,successRate:1,latencyP95Ms:1,insufficientData:false,
+          openUntil:null,calculatedAt:new Date().toISOString(),accessFrictionRate:null}), acquireProbe:async()=>false}}
+    };
+    await probeOnce(options);
+    expect(resolve).not.toHaveBeenCalled();
+    await probeOnce({...options, youtubeBackup:true});
+    expect(reserve).toHaveBeenCalledWith(expect.stringContaining(":youtube:backup:idle"),"1","EX",86400,"NX");
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ deadlineAt: expect.any(Number) }));
+  });
   it("obeys operator denial and the shared rate limit before any provider call",async()=>{
     const provider = new TikCDProvider({enabled:true});
     const resolve = vi.spyOn(provider,"resolve").mockRejectedValue(new Error("fixture"));
@@ -33,6 +52,8 @@ describe("bounded recovery probes", () => {
         get:async()=>({state:"closed" as const,successRate:1,latencyP95Ms:1,insufficientData:false,
           openUntil:null,calculatedAt:new Date().toISOString(),accessFrictionRate:null}),acquireProbe:async()=>false}}
     };
+    await probeOnce({...options,busy:async()=>true});
+    expect(reserve).not.toHaveBeenCalled();
     await probeOnce(options);
     options.routing.rolloutSource=new StaticRolloutSource(true);
     await probeOnce(options);

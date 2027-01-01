@@ -77,6 +77,8 @@ export interface AdminReadServiceOptions {
   writeMode?: AdminRuntime["writeMode"];
   manifests: readonly ProviderManifest[];
   inventoryStale?: () => boolean;
+  reliability?: () => Promise<NonNullable<AdminRouteList["reliability"]>>;
+  demand?: () => Promise<NonNullable<AdminRouteList["demand"]>>;
   platforms: readonly PlatformDefinition[];
   circuits: { listSnapshots(): Promise<CircuitSnapshot[]> };
   rollout: { loadSnapshot(): Promise<RolloutSnapshot> };
@@ -296,7 +298,9 @@ export class AdminReadService {
   async listRoutes(): Promise<AdminRouteList> {
     const now = this.now();
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1_000);
-    const [downloads, circuitResult, attemptResult, rolloutResult, guardResult, policyResult] = await Promise.all([
+    const [reliability,demand,downloads, circuitResult, attemptResult, rolloutResult, guardResult, policyResult] = await Promise.all([
+      settled(this.options.reliability?.() ?? Promise.resolve([]),this.options.readTimeoutMs),
+      settled(this.options.demand?.() ?? Promise.resolve([]),this.options.readTimeoutMs),
       this.options.operations.listDownloadHealth
         ? settled(this.options.operations.listDownloadHealth(since), this.options.readTimeoutMs)
         : Promise.resolve({value:undefined,failed:false}),
@@ -389,6 +393,8 @@ export class AdminReadService {
     }
 
     return AdminRouteListSchema.parse({
+      reliability:reliability.value ?? undefined,
+      demand:demand.value ?? undefined,
       downloadHealth: downloads.value ?? undefined,
       schemaVersion: "1",
       generatedAt: now.toISOString(),

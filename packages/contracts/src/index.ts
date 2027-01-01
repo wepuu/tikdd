@@ -491,7 +491,16 @@ export type DeliveryClientProcessingResponse = z.infer<
   typeof DeliveryClientProcessingResponseSchema
 >;
 
+export const AvailabilitySchema = z.enum(["available","degraded","planned","paused","unavailable","unknown"]);
+export type Availability = z.infer<typeof AvailabilitySchema>;
+export const PlatformAvailabilitySchema = z.object({
+  platforms:z.array(z.object({platform:PlatformSchema,status:AvailabilitySchema})).max(256)
+});
+export function availabilityKey(deployment:string,region:string) {
+  return `tikdd:availability:v1:${deployment}:${region}`;
+}
 export const ResolveJobDataSchema = z.object({
+  deadlineAt: z.number().int().positive().optional(),
   taskId: z.string().regex(/^tsk_[a-f0-9]{32}$/),
   admissionPermitId: z
     .string()

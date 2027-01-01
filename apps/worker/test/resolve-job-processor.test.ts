@@ -152,6 +152,14 @@ function harness() {
 }
 
 describe("resolve job Provider-success retry boundary", () => {
+  it("does not reissue a fresh budget after queue expiry",async()=>{
+    const h=harness();
+    await expect(processResolveJob({...data,platform:"youtube",sourceUrl:"https://www.youtube.com/watch?v=fixture",
+      deadlineAt:Date.now()-1},h.dependencies)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(h.resolve).not.toHaveBeenCalled();
+    expect(h.releaseAdmission).toHaveBeenCalledOnce();
+    expect(h.tasks.fail).toHaveBeenCalledWith(taskId,expect.objectContaining({code:"RESOLUTION_TIMEOUT"}));
+  });
   it("completes after one Provider call without failing the task", async () => {
     const h = harness();
     await expect(processResolveJob(data, h.dependencies)).resolves.toEqual({

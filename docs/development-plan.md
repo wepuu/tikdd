@@ -2497,3 +2497,7 @@ one service at a time, record sampled availability and verify all temporary
 listeners are gone. Check X status share links with query parameters through
 browser save and the transport ledger. Keep YouTube throttling separate from
 download failures and do not replay private user submissions.
+
+## Platform availability and delivery recovery
+
+See [new server reliability checks](next-server-reliability.md). Deployment and live downloads are pending.

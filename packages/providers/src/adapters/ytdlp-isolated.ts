@@ -93,9 +93,13 @@ export class YtDlpIsolatedProvider implements ResolverProvider {
       throw new ProviderError("Only public X status links are supported.", "unsupported_url", false, false);
     }
     if (!url) throw new ProviderError("Only public Reel links are supported.", "unsupported_url", false, false);
+    const remaining = platform==="youtube" && input.deadlineAt!==undefined
+      ? Math.min(175_000,input.deadlineAt-Date.now()) : 175_000;
+    if (remaining<30_000 || input.signal?.aborted)
+      throw new ProviderError("Not enough time for media preparation.", "provider_timeout", false, false);
     const body = artifact
       ? YtDlpArtifactRequestSchema.parse({ requestId: input.taskId, platform, url,
-          deadlineMs: reel || platform === "x" ? 35_000 : 175_000, maximumHeight: reel ? 1920 : 720 })
+          deadlineMs: reel || platform === "x" ? 35_000 : remaining, maximumHeight: reel ? 1920 : 720 })
       : YtDlpRunnerRequestSchema.parse({ requestId: input.taskId, platform, url: input.canonicalUrl, deadlineMs: 30_000 });
     const timestamp = String(Date.now());
     let response: Response;

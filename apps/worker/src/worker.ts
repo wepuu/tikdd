@@ -1,6 +1,6 @@
 import {
   loadResolveQueueName,
-  workerManifestKey, WorkerManifestsSchema, WORKER_MANIFEST_TTL_MS,
+  availabilityKey, workerManifestKey, WorkerManifestsSchema, WORKER_MANIFEST_TTL_MS,
   RegionIdSchema,
   ResolveJobDataSchema,
   type ResolveJobData
@@ -343,7 +343,10 @@ const routingOptions: ProviderRouterOptions = {
 const router = new ProviderRouter(providers, routingOptions);
 const probeTimer = production && !internalWindowEndsAt && providerHealth.enabled && process.env.DOWNLOAD_PROBE_SAMPLES
   ? startDownloadProbes({samples:parseProbeSamples(process.env.DOWNLOAD_PROBE_SAMPLES), providers,
-      routing:routingOptions, store:circuitStore, tasks, redis, deployment:deploymentId})
+      routing:routingOptions, store:circuitStore, tasks, redis, deployment:deploymentId,
+      youtubeBackup:process.env.DOWNLOAD_PROBE_YOUTUBE_BACKUP==="true",
+      busy:async()=>await redis.llen("bull:"+resolveQueueName+":wait")>0 ||
+        await redis.llen("bull:"+resolveQueueName+":active")>0})
   : null;
 let healthRefreshLoop: HealthRefreshLoop | null = null;
 if (providerHealth.enabled && providerHealth.policy) {
@@ -365,6 +368,9 @@ const worker = new Worker<ResolveJobData>(
   async (job) => {
     const data = ResolveJobDataSchema.parse(job.data);
     return processResolveJob(data, {
+      onFallback:()=>{
+        if (redis.status==="ready") void redis.set("tikdd:task-fallback:"+data.taskId,"1","EX",120).catch(()=>undefined);
+      },
       tasks,
       router,
       routeTimeoutMs,
@@ -442,6 +448,10 @@ async function publishManifests() {
       manifests: providers.filter(item=>item.manifest.enabled).map(item=>item.manifest)
     });
     await redis.set(workerManifestKey(deploymentId,workerRegion),JSON.stringify(snapshot),"PX",WORKER_MANIFEST_TTL_MS);
+    const platforms = await Promise.all(catalogPlatforms.map(async platform => ({
+      platform, status: await router.availability(platform).catch(() => "unknown")
+    })));
+    await redis.set(availabilityKey(deploymentId,workerRegion),JSON.stringify({platforms}),"PX",WORKER_MANIFEST_TTL_MS);
   } catch {
     process.stderr.write("Worker capability publication failed.\n");
   } finally {

@@ -62,6 +62,7 @@ export interface YtDlpCli {
 
 export function runProcess(command: string, args: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(command, [...args], {
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],

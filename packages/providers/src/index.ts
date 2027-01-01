@@ -272,6 +272,8 @@ export {
 } from "./okru-delivery-qualification";
 
 export interface ResolveInput {
+  deadlineAt?: number;
+  onFallback?: () => void;
   taskId: string;
   sourceUrl: string;
   canonicalUrl: string;
@@ -462,7 +464,19 @@ export class ProviderRouter {
     return counts;
   }
 
-  private async rank(taskId: string, platform: Platform): Promise<RankingResult> {
+  // Read-only preview. Never reserve concurrency or acquire a half-open lease.
+  async availability(platform: Platform): Promise<import("@tikdd/contracts").Availability> {
+    const denied = new Set<string>();
+    const result = await this.rank("tsk_00000000000000000000000000000000",platform,denied);
+    const healthy = result.ranked.filter(candidate => !candidate.requiresProbe).length;
+    if (healthy) return healthy < result.rolloutEligibleCount ? "degraded" : "available";
+    if (result.rolloutControlUnavailable || result.ranked.length ||
+        [...denied].some(reason => !["matching_deny","no_matching_rule","automatic_guard_denied"].includes(reason))) return "unknown";
+    if (result.rolloutEligibleCount || denied.has("automatic_guard_denied")) return "unavailable";
+    return denied.has("matching_deny") ? "paused" : "planned";
+  }
+
+  private async rank(taskId: string, platform: Platform, denied?: Set<string>): Promise<RankingResult> {
     const ranked: RankedProvider[] = [];
     let manifestEligibleCount = 0;
     let rolloutEligibleCount = 0;
@@ -497,6 +511,7 @@ export class ProviderRouter {
         continue;
       }
       if (!rollout.allowed) {
+        denied?.add(rollout.reason);
         if (rollout.reason === "control_unavailable" || rollout.reason === "stale_snapshot") {
           rolloutControlUnavailable = true;
         }
@@ -612,6 +627,8 @@ export class ProviderRouter {
       }
 
       try {
+        if (input.deadlineAt !== undefined || attempts.length) signal.throwIfAborted();
+        if (attempts.length) input.onFallback?.();
         const rawResolution = await candidate.provider.resolve({ ...input, signal });
         let resolution: ProviderResolution;
         try {
