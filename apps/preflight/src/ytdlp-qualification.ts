@@ -3,13 +3,13 @@ import { detectPlatform } from "@tikdd/platform";
 import {
   ProviderError,
   instagramReelUrl,
-  isXArtifactUrl,
+  isOkVideo, isXArtifactUrl,
   YtDlpIsolatedProvider,
   isYtDlpDeliveryCapability,
   type ResolverProvider
 } from "@tikdd/providers";
 
-const SUPPORTED_PLATFORMS = ["youtube", "streamable", "instagram", "x"] as const;
+const SUPPORTED_PLATFORMS = ["youtube", "streamable", "instagram", "x", "odnoklassniki"] as const;
 type QualificationPlatform = (typeof SUPPORTED_PLATFORMS)[number];
 const CAPABILITIES = ["direct", "relay", "artifact"] as const;
 const SAMPLE_ID_PATTERN = /^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/;
@@ -71,6 +71,7 @@ export function parseYtDlpQualificationPlan(value: unknown): YtDlpQualificationP
       throw new Error("Streamable, X and Instagram qualification requires the artifact capability.");
     }
     const canonicalUrl = platform === "instagram" ? instagramReelUrl(candidate.url) : detected.canonicalUrl;
+    if (platform === "odnoklassniki" && !isOkVideo(detected.canonicalUrl)) throw new Error("Expected a public OK.ru video.");
     if (platform === "x" && !isXArtifactUrl(detected.canonicalUrl)) throw new Error("Expected an X status URL.");
     if (!canonicalUrl || urls.has(canonicalUrl)) throw new Error("yt-dlp qualification samples must have distinct URLs matching the reviewed format.");
     urls.add(canonicalUrl);
@@ -81,6 +82,9 @@ export function parseYtDlpQualificationPlan(value: unknown): YtDlpQualificationP
   }
   if (samples.some(sample => sample.platform === "instagram") && samples.some(sample => sample.platform !== "instagram")) {
     throw new Error("Qualify Instagram separately.");
+  }
+  if (samples.some(s => s.platform === "odnoklassniki") && samples.some(s => s.platform !== "odnoklassniki")) {
+    throw new Error("Qualify OK.ru separately.");
   }
   return { capability: value.capability as YtDlpQualificationCapability, samples };
 }
@@ -166,7 +170,7 @@ export async function runYtDlpQualification(
         durationMs: Date.now() - startedAt
       });
     }
-    if ((sample.platform === "instagram" || sample.platform === "x") && results.at(-1)?.outcome !== "resolved") break;
+    if ((sample.platform === "instagram" || sample.platform === "x" || sample.platform === "odnoklassniki") && results.at(-1)?.outcome !== "resolved") break;
   }
   return results;
 }

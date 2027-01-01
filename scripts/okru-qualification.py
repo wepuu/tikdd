@@ -30,8 +30,12 @@ def media_target(value):
     return u
 
 
-def read_prefix(value):
+def download(value, page, agent, output=None):
     u = media_target(value)
+    if not re.fullmatch(r"https://ok\.ru/video/[1-9][0-9]{0,19}", page):
+        raise ValueError("Invalid video page")
+    if not re.fullmatch(r"[ -~]{1,512}", agent):
+        raise ValueError("Invalid player header")
     hosts = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
     if not hosts or any(not ipaddress.ip_address(h[4][0]).is_global for h in hosts):
         raise ValueError("Unapproved DNS result")
@@ -41,8 +45,27 @@ def read_prefix(value):
     conn._create_connection = lambda *args: socket.create_connection((address, 443), timeout=8)
     try:
         conn.request("GET", u.path + ("?" + u.query if u.query else ""),
-                     headers={"Range": "bytes=0-1023", "Accept-Encoding": "identity"})
+                     headers={"Range": "bytes=0-" if output else "bytes=0-1023",
+                              "Accept-Encoding": "identity", "User-Agent": agent,
+                              "Referer": page, "Accept": "*/*"})
         response = conn.getresponse()
+        size = int(response.getheader("Content-Length", "0"))
+        if output:
+            if response.status not in (200, 206) or not 1024 <= size <= 48_000_000:
+                raise ValueError("Invalid media response")
+            if response.status == 206 and response.getheader("Content-Range") != f"bytes 0-{size-1}/{size}":
+                raise ValueError("Incomplete media response")
+            if response.getheader("Content-Type", "").split(";")[0].lower() != "video/mp4":
+                raise ValueError("Invalid media type")
+            with open(output, "xb") as target:
+                left = size
+                while left:
+                    block = response.read(min(left, 65536))
+                    if not block or (left == size and block[4:8] != b"ftyp"):
+                        raise ValueError("Incomplete MP4")
+                    target.write(block)
+                    left -= len(block)
+            return
         body = response.read(1024)
         valid = (response.status == 206 and len(body) == 1024 and body[4:8] == b"ftyp"
                  and bool(re.fullmatch(r"bytes 0-1023/[0-9]+", response.getheader("Content-Range", ""))))
@@ -51,7 +74,9 @@ def read_prefix(value):
         conn.close()
 
 
-def inspect(url):
+def inspect(url, output=None):
+    if not re.fullmatch(r"https://ok\.ru/video/[1-9][0-9]{0,19}", url):
+        raise ValueError("Invalid input")
     result = subprocess.run([
         sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-plugin-dirs",
         "--no-cache-dir", "--no-playlist", "--skip-download", "--dump-single-json",
@@ -67,7 +92,13 @@ def inspect(url):
                and f.get("ext") == "mp4" and f.get("vcodec") != "none" and f.get("acodec") != "none"]
     if not formats:
         return {"status": "no-progressive-candidate"}
-    probe = read_prefix(formats[-1]["url"])
+    # OK.ru can omit dimensions. Start with the lowest progressive rendition
+    # when no height is advertised. ffprobe enforces the final cap.
+    known = [f for f in formats if isinstance(f.get("height"), int) and 0 < f["height"] <= 720]
+    selected = max(known, key=lambda f: f["height"]) if known else formats[0]
+    probe = download(selected["url"], url, selected["http_headers"]["User-Agent"], output)
+    if output:
+        return {"sourceId": url.rsplit("/", 1)[1], "extractor": "Odnoklassniki", "title": "OK.ru video"}
     return {"status": "needs-browser-verification" if probe["mp4Prefix"] else "delivery-blocked",
             "candidates": len(formats), **probe}
 
@@ -75,7 +106,18 @@ def inspect(url):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reviewed-samples-stdin", action="store_true")
-    if not parser.parse_args().reviewed_samples_stdin:
+    parser.add_argument("--artifact", nargs=2)
+    args = parser.parse_args()
+    if args.artifact:
+        try:
+            result = inspect(*args.artifact)
+            if result.get("extractor") != "Odnoklassniki":
+                raise ValueError()
+            print(json.dumps(result))
+        except Exception:
+            sys.exit("No video formats found")
+        sys.exit(0)
+    if not args.reviewed_samples_stdin:
         parser.error("No network requests without explicit sample review")
     try:
         raw = sys.stdin.read(513)

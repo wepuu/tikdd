@@ -7,6 +7,7 @@ const EXTRACTORS: Readonly<Record<YtDlpRunnerPlatform, string>> = {
   dailymotion: "Dailymotion,-generic",
   instagram: "Instagram,-generic",
   x: "Twitter,-generic",
+  odnoklassniki: "Odnoklassniki,-generic",
   youtube: "Youtube,YoutubeYtBe,-youtube:tab,-generic",
   streamable: "Streamable,-generic"
 };

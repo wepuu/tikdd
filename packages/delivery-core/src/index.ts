@@ -575,6 +575,12 @@ export const YTDLP_INSTAGRAM_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
   artifact: { rootId: "ytdlp-artifacts-v1", maximumBytes: INSTAGRAM_ARTIFACT_BYTES, allowedMimeTypes: ["video/mp4"] }
 });
 
+export const YTDLP_OK_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
+  id: "ytdlp-odnoklassniki-artifact-v1", providerId: "ytdlp-isolated",
+  modes: ["temporary-object"], hosts: [], browserHandoff: "server-download",
+  artifact: { rootId: "ytdlp-artifacts-v1", maximumBytes: 48_000_000, allowedMimeTypes: ["video/mp4"] }
+});
+
 export const YTDLP_STREAMABLE_ARTIFACT_POLICY = DeliveryHostPolicySchema.parse({
   id: "ytdlp-streamable-artifact-v1",
   providerId: "ytdlp-isolated",
@@ -642,6 +648,7 @@ const HOST_POLICIES = new Map<string, DeliveryHostPolicy>([
   [YTDLP_YOUTUBE_RELAY_HOST_POLICY.id, YTDLP_YOUTUBE_RELAY_HOST_POLICY],
   [YTDLP_YOUTUBE_ARTIFACT_POLICY.id, YTDLP_YOUTUBE_ARTIFACT_POLICY],
   [YTDLP_INSTAGRAM_ARTIFACT_POLICY.id, YTDLP_INSTAGRAM_ARTIFACT_POLICY],
+  [YTDLP_OK_ARTIFACT_POLICY.id, YTDLP_OK_ARTIFACT_POLICY],
   [YTDLP_X_ARTIFACT_POLICY.id, YTDLP_X_ARTIFACT_POLICY],
   [YTDLP_STREAMABLE_ARTIFACT_POLICY.id, YTDLP_STREAMABLE_ARTIFACT_POLICY]
 ]);

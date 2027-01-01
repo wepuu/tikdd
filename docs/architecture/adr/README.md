@@ -68,6 +68,7 @@
 - [ADR-0070: Isolated X video artifacts](0070-x-video-artifacts.md)
 - [ADR-0071: Download outcomes and low-traffic probes](0071-download-health.md)
 - [ADR-0072: Platform availability and bounded fallback](0072-platform-availability.md)
+- [ADR-0073: OK.ru temporary MP4s](0073-ok-video-artifacts.md)
 
 Create a new sequential ADR when a decision changes an established boundary. Do not rewrite an
 accepted ADR to hide a later change; supersede it.

@@ -414,7 +414,7 @@ verify_ytdlp_qualification_input() {
 
 verify_ytdlp_qualification_platforms() {
   case "$1" in
-    x|instagram|youtube|streamable|youtube,streamable|streamable,youtube) ;;
+    odnoklassniki|x|instagram|youtube|streamable|youtube,streamable|streamable,youtube) ;;
     *) echo "TIKDD_YTDLP_QUALIFICATION_PLATFORMS must list one or two unique reviewed platforms." >&2; return 78 ;;
   esac
 }
