@@ -5,7 +5,8 @@ describe("yt-dlp process failure classification", () => {
   it("reports only reviewed OK.ru stages and distinguishes absent formats from delivery failures", () => {
     for (const [stage, code] of Object.entries({
       http_429: "rate_limited", http_400: "extractor_error", timeout: "timeout",
-      "no-progressive-candidate": "no_media", "extraction-failed": "extractor_error", range: "extractor_error"
+      "no-progressive-candidate": "no_media", "extraction-failed": "extractor_error", range: "extractor_error",
+      "missing-player": "extractor_error"
     })) {
       expect(classifyYtDlpProcessFailure(`okru:${stage}\n`, 1)).toMatchObject({ stage, code });
     }
