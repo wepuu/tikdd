@@ -20,3 +20,9 @@ If the initial TLS connection times out, resets or is refused before the
 HTTP request, allow one other distinct address from the same validated DNS
 answer within the original deadline. Never retry a certificate failure,
 HTTP response or partial file. Log only a fixed failure stage.
+
+Before requesting any media, allow one second metadata extraction after a
+one-second delay only for a missing player on the dedicated extractor.
+Both attempts share 20 seconds within the existing 35-second Runner limit.
+Do not repeat a challenge, rate limit, access error or media download.
+Keep the Worker job attempt count at one.

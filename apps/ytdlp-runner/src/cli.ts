@@ -26,7 +26,7 @@ export class YtDlpProcessError extends Error {
 }
 
 export function classifyYtDlpProcessFailure(errorOutput: string, code: number | null): ClassifiedYtDlpFailure {
-  const stage = /^okru:(extraction-failed|wrong-extractor|no-progressive-candidate|http_(?:400|403|404|429|other)|timeout|tls|dns|transport|size|range|mime|body|host|header|invalid|internal)$/.exec(errorOutput.trim())?.[1];
+  const stage = /^okru:(extraction-failed|missing-player|wrong-extractor|no-progressive-candidate|http_(?:400|403|404|429|other)|timeout|tls|dns|transport|size|range|mime|body|host|header|invalid|internal)$/.exec(errorOutput.trim())?.[1];
   if (stage) {
     const failure = stage === "http_429" ? "rate_limited" : stage === "timeout" ? "timeout"
       : stage === "no-progressive-candidate" ? "no_media" : "extractor_error";

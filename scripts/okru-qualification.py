@@ -8,6 +8,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 from urllib.parse import urlsplit
 
 VERSION = "2026.12.12"
@@ -125,18 +126,42 @@ def fetch_one(u, page, agent, output, address):
         conn.close()
 
 
-def inspect(url, output=None):
+def extract_metadata(url):
     if not re.fullmatch(r"https://ok\.ru/video/[1-9][0-9]{0,19}", url):
         raise ValueError("Invalid input")
-    result = subprocess.run([
+    command = [
         sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-plugin-dirs",
         "--no-cache-dir", "--no-playlist", "--skip-download", "--dump-single-json",
         "--use-extractors", "Odnoklassniki,-generic", "--socket-timeout", "10",
         "--retries", "0", "--extractor-retries", "0", "--", url
-    ], capture_output=True, timeout=40)
+    ]
+    # Leave time under the Runner's 35 s deadline for the single media GET and probe.
+    deadline = time.monotonic() + 20
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError()
+        result = subprocess.run(command, capture_output=True, timeout=remaining)
+        if not result.returncode or attempt:
+            break
+        # Only the dedicated extractor's missing player error is transient.
+        message = result.stderr.lower()
+        if (not re.search(rb"error: \[odnoklassniki\] [0-9]+: unable to extract player\b", message)
+                or message.count(b"error:") != 1
+                or re.search(rb"http error|429|403|captcha|sign in|login|private|restricted|blocked|rate.limit|denied", message)
+                or deadline - time.monotonic() < 4):
+            break
+        time.sleep(1)
+    return result
+
+
+def inspect(url, output=None):
+    result = extract_metadata(url)
     if result.returncode:
         if b"HTTP Error 429" in result.stderr:
             return {"status": "http_429"}
+        if b"Unable to extract player" in result.stderr:
+            return {"status": "missing-player"}
         return {"status": "extraction-failed"}
     metadata = json.loads(result.stdout)
     if metadata.get("extractor_key") != "Odnoklassniki":
